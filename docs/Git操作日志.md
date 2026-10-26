@@ -109,10 +109,28 @@ feat(M2): 支持用户标注与批注编辑
 
 ---
 
+## 2026-10-26 · M3 提交（对话与 AI 接入）
+
+```
+feat(M3): 接入 AI 流式对话与演示模式
+
+- 新增 llm.ts（fetch + SSE 手写解析，OpenAI 兼容）与 mock.ts（离线演示）
+- 新增 context.ts：以选中段为中心的滑窗上下文，避免超 token
+- 新增 useChatStore、ChatPanel、MessageBubble、Composer、SettingsDialog
+- 右栏选区自动同步为左栏引用 chip
+- 新增流式与上下文自测 20 例，固化 npm test（累计 28 例全通过）
+```
+
+- 提交号：**`8989a8f`**
+- 统计：`16 files changed, 1075 insertions(+), 16 deletions(-)`
+
+---
+
 ## 提交历史
 
 | 提交号 | 类型 | 说明 | 文件数 |
 | --- | --- | --- | --- |
+| `8989a8f` | feat(M3) | 接入 AI 流式对话与演示模式 | 16 |
 | `089efd0` | feat(M2) | 支持用户标注与批注编辑 | 12 |
 | `4caf1f9` | feat(M1) | 支持 TXT/Markdown 导入与分段渲染 | 14 |
 | `c9d7a54` | feat(M0) | 搭建项目骨架与环境 | 20 |
