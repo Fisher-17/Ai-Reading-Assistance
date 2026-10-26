@@ -1,11 +1,19 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useImportDocs } from '../../hooks/useImportDocs';
 import { useUiStore } from '../../store/useUiStore';
 import { useAnnStore } from '../../store/useAnnStore';
 import { useChatStore } from '../../store/useChatStore';
 import { useDocStore } from '../../store/useDocStore';
-import { exportAnnotationsJson, exportConversationMarkdown } from '../../services/export';
+import {
+  buildBundleFiles,
+  bundleName,
+  exportBundleZip,
+  parseBundle,
+  readDirectoryEntries,
+  readZipEntries,
+} from '../../services/bundle';
+import { applyBundle, describeImport } from '../../store/applyBundle';
 import Dropdown, { MenuItem } from './Dropdown';
 import type { ThemeName } from '../../types';
 
@@ -41,6 +49,59 @@ export default function TopBar() {
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
+  const dirInputRef = useRef<HTMLInputElement>(null);
+
+  // 「选择文件夹」用的 webkitdirectory 不在 React 的 HTML 属性表里，
+  // 只能拿到 DOM 后手动 setAttribute（TS 才不会报错）
+  useEffect(() => {
+    const el = dirInputRef.current;
+    if (!el) return;
+    el.setAttribute('webkitdirectory', '');
+    el.setAttribute('directory', '');
+  }, []);
+
+  /**
+   * 导入阅读包：zip 与「解压后的文件夹」共用一套处理，
+   * 都先归约成 BundleEntry[]，再交给 parseBundle()。
+   */
+  const importBundleFiles = async (list: FileList | File[] | null) => {
+    const files = Array.from(list ?? []);
+    if (files.length === 0) return;
+
+    try {
+      const entries =
+        files.length === 1 && /\.zip$/i.test(files[0].name)
+          ? await readZipEntries(files[0])
+          : readDirectoryEntries(files);
+
+      const result = await parseBundle(entries);
+      if (!result.ok) {
+        window.alert(`导入失败：${result.reason}`);
+        return;
+      }
+      window.alert(describeImport(applyBundle(result.bundle)));
+    } catch (e) {
+      window.alert(`导入失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  /** 导出阅读包：对话 + 相关标注 + 相关原文（原文 0 篇也允许） */
+  const exportBundle = () => {
+    const conv = activeConv ? { ...activeConv, messages } : null;
+
+    // 原文取「本次会话引用过的文档」；会话没记录时用当前打开的那一篇
+    const wantedIds = conv?.docIds?.length ? conv.docIds : activeDoc ? [activeDoc.id] : [];
+    const bundleDocs = wantedIds.length > 0 ? docs.filter((d) => wantedIds.includes(d.id)) : [];
+    const bundleAnnotations = annotations.filter((a) => bundleDocs.some((d) => d.id === a.docId));
+
+    const files = buildBundleFiles({
+      conversation: conv,
+      annotations: bundleAnnotations,
+      docs: bundleDocs,
+    });
+    void exportBundleZip(bundleName(conv?.title ?? bundleDocs[0]?.title ?? '标注'), files);
+  };
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface px-4">
@@ -65,13 +126,37 @@ export default function TopBar() {
             e.target.value = ''; // 清空，避免连续选同一文件时不再触发 change
           }}
         />
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="rounded bg-accent px-3 py-1.5 text-sm text-accent-fg"
-          title="导入 TXT / Markdown"
-        >
-          导入
-        </button>
+        {/* 阅读包：zip 单文件，或解压后的整个文件夹 */}
+        <input
+          ref={zipInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          className="hidden"
+          onChange={async (e) => {
+            const files = e.target.files;
+            e.target.value = '';
+            if (files && files.length > 0) await importBundleFiles(files);
+          }}
+        />
+        <input
+          ref={dirInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={async (e) => {
+            const files = e.target.files;
+            e.target.value = '';
+            if (files && files.length > 0) await importBundleFiles(files);
+          }}
+        />
+
+        <Dropdown label="导入" title="导入原文，或导入一个阅读包">
+          <MenuItem onClick={() => fileInputRef.current?.click()}>TXT / Markdown 原文</MenuItem>
+          <MenuItem onClick={() => zipInputRef.current?.click()}>阅读包（.zip）</MenuItem>
+          <MenuItem onClick={() => dirInputRef.current?.click()}>
+            阅读包（已解压的文件夹）
+          </MenuItem>
+        </Dropdown>
 
         <button
           onClick={toggleAnnSearch}
@@ -124,28 +209,13 @@ export default function TopBar() {
           )}
         </Dropdown>
 
-        <Dropdown label="导出" title="一键导出对话与标注">
-          <MenuItem
-            onClick={() => {
-              // 导出时用「当前会话对象 + 最新消息」，保证刚发的消息也在里面
-              const conv = activeConv ? { ...activeConv, messages } : null;
-              if (!exportConversationMarkdown(conv)) {
-                window.alert('当前会话还没有消息可导出');
-              }
-            }}
-          >
-            当前对话（Markdown）
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              if (!exportAnnotationsJson(activeDoc, annotations.filter((a) => a.docId === activeDocId))) {
-                window.alert('请先选中一个文档');
-              }
-            }}
-          >
-            当前文档标注（JSON）
-          </MenuItem>
-        </Dropdown>
+        <button
+          onClick={exportBundle}
+          className="rounded px-3 py-1.5 text-sm hover:bg-surface-2"
+          title="把「对话 + 标注 + 原文」打成一个文件夹（zip）导出"
+        >
+          导出阅读包
+        </button>
 
         <button
           onClick={cycleTheme}

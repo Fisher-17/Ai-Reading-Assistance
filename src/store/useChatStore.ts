@@ -46,6 +46,8 @@ interface ChatState {
   newConversation: () => string;
   switchConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
+  /** 导入阅读包时插入一条会话（同 id 已存在则不动）并切过去 */
+  importConversation: (conv: Conversation) => void;
 }
 
 /** 一次提问最多带几条引用：再多就会把上下文撑得很长（贵 + 容易超 token） */
@@ -261,6 +263,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
     return conv.id;
   },
+
+  importConversation: (conv) =>
+    set((state) => {
+      // 已有同 id 会话就什么都不做：导入不该覆盖用户现有的记录
+      if (state.conversations.some((c) => c.id === conv.id)) return {};
+      void saveConversation(conv);
+      return {
+        conversations: [conv, ...state.conversations],
+        activeConvId: conv.id,
+        messages: conv.messages ?? [],
+        draftQuotes: [],
+      };
+    }),
 
   switchConversation: (id) => {
     const conv = get().conversations.find((c) => c.id === id);

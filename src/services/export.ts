@@ -1,13 +1,12 @@
-import type { Annotation, Conversation, Doc } from '../types';
+import type { Conversation } from '../types';
 
 /**
- * 一键导出（M5）
+ * 浏览器端下载的标准做法（M5）
  * ------------------------------------------------------------
- * 浏览器端生成文件下载的标准做法：Blob → createObjectURL → 触发 <a download> 点击 → 释放 URL。
- * 注意最后要 revokeObjectURL，否则文件对象会一直占着内存。
+ * Blob → createObjectURL → 触发 <a download> 点击 → 释放 URL。
+ * 最后一步 revokeObjectURL 千万别漏，否则文件对象会一直占着内存。
  */
-function download(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
+export function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -16,7 +15,12 @@ function download(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-/** 构造会话的 Markdown 文本（纯函数，方便写测试） */
+/**
+ * 构造会话的 Markdown 文本（纯函数，方便写测试）
+ * ------------------------------------------------------------
+ * 这份文本会作为阅读包里的 conversation.md —— 给人读的那一版；
+ * 机器读的是 conversation.json（导入时用它回灌）。
+ */
 export function buildConversationMarkdown(conv: Conversation): string {
   const lines: string[] = [`# ${conv.title}`, '', `> 模型：${conv.model}`, ''];
 
@@ -30,34 +34,4 @@ export function buildConversationMarkdown(conv: Conversation): string {
   }
 
   return lines.join('\n');
-}
-
-/** 导出当前会话为 Markdown（含 AI 的引用清单） */
-export function exportConversationMarkdown(conv: Conversation | null) {
-  if (!conv || conv.messages.length === 0) return false;
-  download(`对话-${conv.title}.md`, buildConversationMarkdown(conv), 'text/markdown;charset=utf-8');
-  return true;
-}
-
-/** 导出标注为 JSON（可用于备份或交给老师检查数据结构） */
-export function exportAnnotationsJson(doc: Doc | null, annotations: Annotation[]) {
-  if (!doc) return false;
-
-  const payload = {
-    doc: { id: doc.id, title: doc.title, sourceType: doc.sourceType },
-    exportedAt: new Date().toISOString(),
-    annotations: annotations.map((a) => ({
-      id: a.id,
-      author: a.author,
-      color: a.color,
-      note: a.note,
-      blockId: a.anchor.blockId,
-      start: a.anchor.start,
-      end: a.anchor.end,
-      quote: a.anchor.quote,
-    })),
-  };
-
-  download(`标注-${doc.title}.json`, JSON.stringify(payload, null, 2), 'application/json');
-  return true;
 }
