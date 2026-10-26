@@ -1,4 +1,4 @@
-import type { DraftQuote, Doc } from '../types';
+import type { DraftQuote, Doc, Ref } from '../types';
 
 /**
  * 送给 AI 的上下文组装
@@ -41,6 +41,23 @@ export function buildContext(
 
   const selected = list.map((q) => `- ${q.text}${q.note ? `（我的批注：${q.note}）` : ''}`);
   return [`《${doc.title}》相关原文：`, ...paragraphs, '', '我选中的句子：', ...selected].join('\n');
+}
+
+/**
+ * 用户气泡底部要列出的「我带入的标注」
+ * ------------------------------------------------------------
+ * 只取**来自标注**的引用（拖进输入框的那种）：
+ * 纯选区产生的引用背后没有标注，列出来点了也跳不动，所以过滤掉。
+ */
+export function buildUserRefs(quotes: DraftQuote[]): Ref[] {
+  return quotes
+    .filter((q) => !!q.annotationId)
+    .map((q) => ({
+      docId: q.docId,
+      blockId: q.blockId,
+      snippet: q.text,
+      annotationId: q.annotationId,
+    }));
 }
 
 /** 把「用户问题 + 上下文」拼成一条用户消息正文 */

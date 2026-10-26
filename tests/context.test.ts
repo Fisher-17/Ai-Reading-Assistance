@@ -3,7 +3,12 @@
  * ------------------------------------------------------------
  * 重点验证"滑窗"：只送选中段落前后各 2 段，远处段落不能出现在上下文里。
  */
-import { buildContext, buildUserContent, CONTEXT_RADIUS } from '../src/core/context';
+import {
+  buildContext,
+  buildUserContent,
+  buildUserRefs,
+  CONTEXT_RADIUS,
+} from '../src/core/context';
 import type { Doc, DraftQuote } from '../src/types';
 
 let pass = 0;
@@ -89,6 +94,22 @@ check('不含中间的第5段', ctxFar.includes('第5段内容'), false);
 console.log('7) 引用可以有 0 条，也可以被过滤');
 check('空数组 → 不塞原文', buildContext(doc, []), '');
 check('段落不存在 → 退化为空', buildContext(doc, [{ docId: 'doc1', blockId: '不存在', text: 'x' }]), '');
+
+console.log('8) 用户气泡底部的「我带入的标注」');
+check('空引用 → 不列', buildUserRefs([]), []);
+check(
+  '只有选区引用（没有 annotationId）→ 不列，否则点了跳不动',
+  buildUserRefs([{ docId: 'doc1', blockId: 'doc1#5', text: '第5段内容' }]),
+  [],
+);
+check(
+  '拖进来的标注要列出来，并带上 annotationId',
+  buildUserRefs([
+    { docId: 'doc1', blockId: 'doc1#5', text: '第5段内容', annotationId: 'a1' },
+    { docId: 'doc1', blockId: 'doc1#7', text: '第7段内容' },
+  ]),
+  [{ docId: 'doc1', blockId: 'doc1#5', snippet: '第5段内容', annotationId: 'a1' }],
+);
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

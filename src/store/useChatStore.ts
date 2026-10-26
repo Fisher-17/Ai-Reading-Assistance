@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Annotation, Conversation, DraftQuote, LlmConfig, Message, Ref } from '../types';
 import { uid } from '../core/id';
 import { loadSettings, saveSettings } from '../core/storage';
-import { buildUserContent } from '../core/context';
+import { buildUserContent, buildUserRefs } from '../core/context';
 import { locateQuote } from '../core/locate';
 import { SYSTEM_PROMPT_ANNOTATE, AnswerExtractor, parseAiReply } from '../services/aiProtocol';
 import { streamChat, explainLlmError, type ChatPayload } from '../services/llm';
@@ -100,6 +100,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // 记住引用所在的第一段（给定位当"大致位置"提示，可消歧）
     const hint = get().draftQuotes[0];
+
+    // 用户气泡底部要列出"这次提问带入的标注"（拖进输入框的那些）
+    const userRefs = buildUserRefs(get().draftQuotes);
     // 没有当前会话就自动建一个（用户不需要先点"新建"才能说话）
     const convId = get().activeConvId ?? get().newConversation();
 
@@ -108,7 +111,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       role: 'user',
       text,
       createdAt: Date.now(),
-      refs: [],
+      refs: userRefs,
       status: 'done',
     };
     const assistantId = uid('msg');
