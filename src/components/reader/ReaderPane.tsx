@@ -9,7 +9,9 @@ import { uid } from '../../core/id';
 import type { Annotation, ColorToken } from '../../types';
 import BlockView from './BlockView';
 import TabBar from './TabBar';
+import AnnotationList from './AnnotationList';
 import ColorPalette from '../annot/ColorPalette';
+import { useUiStore } from '../../store/useUiStore';
 import SelectionToolbar from '../annot/SelectionToolbar';
 import AnnotationPopover from '../annot/AnnotationPopover';
 
@@ -41,6 +43,8 @@ export default function ReaderPane() {
 
   // 选中的文字同时成为"待发送的引用"，左栏输入框会显示这个 chip
   const setDraftQuote = useChatStore((s) => s.setDraftQuote);
+
+  const annSearchOpen = useUiStore((s) => s.annSearchOpen);
 
   const [dragOver, setDragOver] = useState(false);
   const [toolbar, setToolbar] = useState<{ x: number; y: number } | null>(null);
@@ -204,6 +208,10 @@ export default function ReaderPane() {
         onSelect={setActiveDoc}
         onClose={removeDoc}
       />
+
+      {annSearchOpen && activeDoc && (
+        <AnnotationList blocks={activeDoc.blocks} annotations={docAnnotations} />
+      )}
 
       <div
         ref={contentRef}

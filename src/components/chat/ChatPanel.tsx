@@ -7,6 +7,8 @@ import type { Ref } from '../../types';
 import MessageBubble from './MessageBubble';
 import Composer from './Composer';
 import SettingsDialog from './SettingsDialog';
+import ChatSearch from './ChatSearch';
+import { useUiStore } from '../../store/useUiStore';
 
 /** 左栏：对话区（M3） */
 export default function ChatPanel() {
@@ -33,6 +35,9 @@ export default function ChatPanel() {
 
   const [showSettings, setShowSettings] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const chatSearchOpen = useUiStore((s) => s.chatSearchOpen);
+  const newConversation = useChatStore((s) => s.newConversation);
 
   const activeDoc = useMemo(
     () => docs.find((d) => d.id === activeDocId) ?? null,
@@ -66,6 +71,13 @@ export default function ChatPanel() {
         </span>
         <div className="ml-auto flex items-center gap-1">
           <button
+            onClick={() => newConversation()}
+            className="rounded px-2 py-1 text-muted hover:bg-surface-2"
+            title="新建对话"
+          >
+            ＋
+          </button>
+          <button
             onClick={() => setShowSettings(true)}
             className="rounded px-2 py-1 text-muted hover:bg-surface-2"
             title="AI 连接设置"
@@ -81,6 +93,8 @@ export default function ChatPanel() {
           </button>
         </div>
       </div>
+
+      {chatSearchOpen && <ChatSearch />}
 
       <div ref={listRef} className="scroll-thin flex-1 space-y-3 overflow-auto p-3">
         {messages.length === 0 ? (

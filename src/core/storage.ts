@@ -1,4 +1,4 @@
-import type { Annotation, ColorToken, LlmConfig } from '../types';
+import type { ColorToken, LlmConfig } from '../types';
 
 /**
  * 持久化层（M2 版本：localStorage）
@@ -7,7 +7,10 @@ import type { Annotation, ColorToken, LlmConfig } from '../types';
  * M5 会换成 IndexedDB（Dexie）：届时把这几个函数改写成异步版本，
  * 并在 store 里加一次启动时加载即可，组件完全不用动。
  */
-const KEY_ANN = 'ara.annotations.v1';
+/**
+ * 说明：M5 之后，「文档 / 标注 / 会话」三大数据都搬到了 IndexedDB（见 services/db.ts），
+ * 这里只留下体量极小的偏好设置（颜色、AI 配置）——同步读写最简单可靠。
+ */
 const KEY_COLOR = 'ara.colors.v1';
 
 export interface ColorPrefs {
@@ -42,9 +45,6 @@ function write(key: string, value: unknown): void {
     console.warn('[storage] 写入失败', e);
   }
 }
-
-export const loadAnnotations = (): Annotation[] => read<Annotation[]>(KEY_ANN, []);
-export const saveAnnotations = (list: Annotation[]): void => write(KEY_ANN, list);
 
 export const loadColorPrefs = (): ColorPrefs => ({ ...DEFAULT_COLORS, ...read<Partial<ColorPrefs>>(KEY_COLOR, {}), });
 export const saveColorPrefs = (prefs: ColorPrefs): void => write(KEY_COLOR, prefs);

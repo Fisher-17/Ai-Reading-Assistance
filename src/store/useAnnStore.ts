@@ -1,11 +1,7 @@
 import { create } from 'zustand';
 import type { Annotation, ColorToken } from '../types';
-import {
-  loadAnnotations,
-  loadColorPrefs,
-  saveAnnotations,
-  saveColorPrefs,
-} from '../core/storage';
+import { loadColorPrefs, saveColorPrefs } from '../core/storage';
+import { saveAnnotations } from '../services/db';
 
 /**
  * 标注 Store
@@ -41,13 +37,16 @@ interface AnnState {
   /** 每次聚焦自增：保证连续点同一个链接也能重新触发闪烁 */
   focusSeq: number;
   focusAnnotation: (id: string) => void;
+  /** 启动时从数据库装载 */
+  hydrateAnnotations: (list: Annotation[]) => void;
 }
 
 const prefs = loadColorPrefs();
 applyAiColorVar(prefs.aiColor);
 
 export const useAnnStore = create<AnnState>((set) => ({
-  annotations: loadAnnotations(),
+  // M5：标注不再从 localStorage 读，改为启动时由 hydrateAnnotations() 从 IndexedDB 装载
+  annotations: [],
   userColor: prefs.userColor,
   aiColor: prefs.aiColor,
   showAnnotations: prefs.showAnnotations,
@@ -98,14 +97,25 @@ export const useAnnStore = create<AnnState>((set) => ({
         a.id === id && a.hidden ? { ...a, hidden: false } : a,
       ),
     })),
+
+  hydrateAnnotations: (list) => set({ annotations: list }),
 }));
 
 /**
- * 自动落盘：state 一变就写 localStorage
- * （Zustand 的 subscribe 会在每次 set 后触发；M5 换成 Dexie 时把这里改成防抖写入即可）
+ * 自动落盘
+ * ------------------------------------------------------------
+ * 标注：写 IndexedDB，并做 400ms 防抖。
+ *   为什么防抖？流式对话时 AI 标注可能连续落地多条，
+ *   每次都全量写库会明显卡顿；"最后一次生效"完全够用。
+ * 颜色偏好：仍然写 localStorage（数据量极小，同步写入更简单）。
  */
+let saveTimer: number | undefined;
 useAnnStore.subscribe((state) => {
-  saveAnnotations(state.annotations);
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    void saveAnnotations(state.annotations);
+  }, 400);
+
   saveColorPrefs({
     userColor: state.userColor,
     aiColor: state.aiColor,
