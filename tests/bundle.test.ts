@@ -10,6 +10,7 @@ import {
   bundleName,
   docToText,
   parseBundleContents,
+  pickExportConversation,
   rebuildDoc,
   safeFileName,
 } from '../src/services/bundle';
@@ -183,6 +184,18 @@ check(
   ),
   ['doc1#0', 'doc1#1'],
 );
+
+console.log('10) 导出时挑哪条会话（空会话不能让包里丢了对话）');
+const emptyActive: Conversation = { ...conv, id: 'empty', title: '空会话', messages: [] };
+check('当前会话有消息 → 用它', pickExportConversation(conv, [], [conv])?.id, 'conv1');
+check('界面消息比会话里的新 → 用界面的', pickExportConversation(conv, [conv.messages[0], conv.messages[0]], [conv])?.messages.length, 2);
+check(
+  '当前是空会话 → 兜底取最近一条有消息的',
+  pickExportConversation(emptyActive, [], [emptyActive, conv])?.id,
+  'conv1',
+);
+check('全都没有消息 → 返回 null（包里就没有对话）', pickExportConversation(emptyActive, [], [emptyActive]), null);
+check('没有激活会话但有历史 → 兜底取历史', pickExportConversation(null, [], [conv])?.id, 'conv1');
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

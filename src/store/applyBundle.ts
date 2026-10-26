@@ -1,7 +1,11 @@
 import type { Bundle } from '../services/bundle';
+import type { ConversationImport, ImportReport } from '../core/importReport';
 import { useAnnStore } from './useAnnStore';
 import { useChatStore } from './useChatStore';
 import { useDocStore } from './useDocStore';
+
+// 报告的类型与文案都在 core/importReport.ts（纯函数），这里只负责填充数据
+export type { ImportReport };
 
 /**
  * 阅读包回灌（导入）
@@ -12,16 +16,7 @@ import { useDocStore } from './useDocStore';
  * 冲突策略是「已存在就跳过」，不是覆盖：
  * 重复导入同一个包不该把用户后来的修改冲掉，也不该制造重复数据。
  */
-export interface ImportReport {
-  docs: number;
-  annotations: number;
-  conversation: boolean;
-  /** 已存在的（同 id）被跳过 */
-  skippedDocs: number;
-  skippedAnnotations: number;
-  /** 标注指向的原文既不在包里、也不在本地 → 只能丢弃，否则会指向空处 */
-  orphanAnnotations: number;
-}
+/** 导入结果：字段定义与文案都在 core/importReport.ts */
 
 export function applyBundle(bundle: Bundle): ImportReport {
   const docStore = useDocStore.getState();
@@ -52,33 +47,32 @@ export function applyBundle(bundle: Bundle): ImportReport {
   );
   if (newAnns.length > 0) annStore.addAnnotations(newAnns); // store 的防抖订阅会自动落库
 
-  // 3) 会话（已存在同 id 就不覆盖，避免冲掉正在看的记录）
-  let conversation = false;
+  // 3) 会话：区分「包里没有 / 已导入 / 本地已存在」
+  //    已存在时虽然不覆盖数据，但**一定要切过去** —— 否则用户看不到任何变化，
+  //    就会以为"对话没导进来"（这次 bug 的放大器）
+  let conversation: ConversationImport = 'none';
   const conv = bundle.conversation;
   if (conv) {
     const chat = useChatStore.getState();
-    conversation = !chat.conversations.some((c) => c.id === conv.id);
-    if (conversation) chat.importConversation(conv);
+    if (chat.conversations.some((c) => c.id === conv.id)) {
+      conversation = 'exists';
+      chat.switchConversation(conv.id);
+    } else {
+      chat.importConversation(conv);
+      conversation = 'imported';
+    }
   }
 
   return {
     docs: newDocs.length,
     annotations: newAnns.length,
     conversation,
+    conversationTitle: conv?.title ?? '',
+    bundleMessages: conv?.messages.length ?? 0,
     skippedDocs: bundle.docs.length - newDocs.length,
     skippedAnnotations,
     orphanAnnotations: orphan,
   };
 }
 
-/** 把导入结果说成人话（纯函数） */
-export function describeImport(report: ImportReport): string {
-  const lines = [
-    `原文：新增 ${report.docs} 篇` + (report.skippedDocs ? `，跳过 ${report.skippedDocs} 篇（已存在）` : ''),
-    `标注：新增 ${report.annotations} 条` +
-      (report.skippedAnnotations ? `，跳过 ${report.skippedAnnotations} 条（已存在）` : '') +
-      (report.orphanAnnotations ? `，丢弃 ${report.orphanAnnotations} 条（原文缺失）` : ''),
-    report.conversation ? '对话：已恢复并切换到该会话' : '对话：本地已有这条会话，未覆盖',
-  ];
-  return `导入完成\n\n${lines.join('\n')}`;
-}
+

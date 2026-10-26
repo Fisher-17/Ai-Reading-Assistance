@@ -10,10 +10,12 @@ import {
   bundleName,
   exportBundleZip,
   parseBundle,
+  pickExportConversation,
   readDirectoryEntries,
   readZipEntries,
 } from '../../services/bundle';
-import { applyBundle, describeImport } from '../../store/applyBundle';
+import { applyBundle } from '../../store/applyBundle';
+import { describeImport } from '../../core/importReport';
 import Dropdown, { MenuItem } from './Dropdown';
 import type { ThemeName } from '../../types';
 
@@ -90,7 +92,9 @@ export default function TopBar() {
 
   /** 导出阅读包：对话 + 相关标注 + 相关原文（原文 0 篇也允许） */
   const exportBundle = () => {
-    const conv = activeConv ? { ...activeConv, messages } : null;
+    // 不能只认"当前会话"：如果当前是刚新建的空会话，包里就没有对话记录了。
+    // pickExportConversation 会兜底取最近一条有消息的会话。
+    const conv = pickExportConversation(activeConv, messages, conversations);
 
     // 原文取「本次会话引用过的文档」；会话没记录时用当前打开的那一篇
     const wantedIds = conv?.docIds?.length ? conv.docIds : activeDoc ? [activeDoc.id] : [];

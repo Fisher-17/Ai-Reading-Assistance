@@ -1,4 +1,4 @@
-import type { Annotation, Conversation, Doc, SourceType } from '../types';
+import type { Annotation, Conversation, Doc, Message, SourceType } from '../types';
 import { blockId } from '../core/id';
 import { markdownToBlocks } from '../core/importer/md';
 import { txtToBlocks } from '../core/importer/txt';
@@ -116,6 +116,39 @@ export function rebuildDoc(
     ...meta,
     blocks: texts.map((text, index) => ({ id: blockId(meta.id, index), index, text })),
   };
+}
+
+/**
+ * 挑一条要导出的会话（纯函数）
+ * ------------------------------------------------------------
+ * 为什么不能直接用"当前会话"？
+ * 用户常先点「新建对话」（空会话）再导出，或者压根没有激活会话 ——
+ * 这两种情况下包里就没有对话记录，导入时看起来像"对话没导进去"，
+ * 但其实**导出那一刻就已经丢了**。所以这里兜底：退回最近一条有消息的会话。
+ *
+ * @param active 当前激活的会话（可能为 null）
+ * @param liveMessages 界面上正在显示的消息（可能比会话里存的新，比如刚发完还没落库）
+ * @param conversations 全部历史会话
+ */
+export function pickExportConversation(
+  active: Conversation | null,
+  liveMessages: Message[],
+  conversations: Conversation[],
+): Conversation | null {
+  // 当前会话优先，但要并上界面上的最新消息
+  if (active) {
+    const merged: Conversation = {
+      ...active,
+      messages: liveMessages.length > 0 ? liveMessages : active.messages,
+    };
+    if (merged.messages.length > 0) return merged;
+  }
+
+  // 兜底：最近更新过、且有消息的那条
+  const latest = conversations
+    .filter((c) => (c.messages?.length ?? 0) > 0)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return latest ?? null;
 }
 
 /** 打包名：阅读包-<会话标题>-<日期> */
