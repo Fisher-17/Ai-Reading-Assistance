@@ -64,9 +64,11 @@ export default function TopBar() {
   /**
    * 导入阅读包：zip 与「解压后的文件夹」共用一套处理，
    * 都先归约成 BundleEntry[]，再交给 parseBundle()。
+   *
+   * 只收 File[]（不收 FileList）：FileList 是活的，调用方若顺手清空了 input.value，
+   * 传进来的列表会变成空的 —— 这个坑踩过一次，所以把类型收窄来防呆。
    */
-  const importBundleFiles = async (list: FileList | File[] | null) => {
-    const files = Array.from(list ?? []);
+  const importBundleFiles = async (files: File[]) => {
     if (files.length === 0) return;
 
     try {
@@ -132,10 +134,12 @@ export default function TopBar() {
           type="file"
           accept=".zip,application/zip"
           className="hidden"
-          onChange={async (e) => {
-            const files = e.target.files;
+          onChange={(e) => {
+            // ⚠️ e.target.files 是"活"的 FileList：一旦把 value 清空，它也会跟着变空。
+            // 必须先快照成数组，再清空 value（否则下一次选同一个文件不会再触发 change）。
+            const files = Array.from(e.target.files ?? []);
             e.target.value = '';
-            if (files && files.length > 0) await importBundleFiles(files);
+            if (files.length > 0) void importBundleFiles(files);
           }}
         />
         <input
@@ -143,10 +147,10 @@ export default function TopBar() {
           type="file"
           multiple
           className="hidden"
-          onChange={async (e) => {
-            const files = e.target.files;
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
             e.target.value = '';
-            if (files && files.length > 0) await importBundleFiles(files);
+            if (files.length > 0) void importBundleFiles(files);
           }}
         />
 

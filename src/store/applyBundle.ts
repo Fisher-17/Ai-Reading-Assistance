@@ -30,7 +30,12 @@ export function applyBundle(bundle: Bundle): ImportReport {
   // 1) 原文
   const existedDocIds = new Set(docStore.docs.map((d) => d.id));
   const newDocs = bundle.docs.filter((d) => !existedDocIds.has(d.id));
-  if (newDocs.length > 0) docStore.addDocs(newDocs); // addDocs 内部会写库
+  if (newDocs.length > 0) {
+    docStore.addDocs(newDocs); // addDocs 内部会写库
+    // 必须主动切过去：addDocs 只在"当前没有激活文档"时才设 activeDocId，
+    // 否则右栏还停在原来那篇上，用户会以为"导入了但什么都没发生"
+    docStore.setActiveDoc(newDocs[0].id);
+  }
 
   // 导入完成后库里"实际上有"的文档 = 原有的 + 新导入的
   const knownDocIds = new Set([
