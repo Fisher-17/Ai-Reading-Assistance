@@ -69,8 +69,57 @@ git -c user.name="你的名字" -c user.email="你的邮箱" commit --amend --no
 
 ---
 
+## 2026-10-26 · M1 提交（阅读器与导入）
+
+```powershell
+git add .
+git status --short                      # 复核：14 个文件（A 新增 / M 修改）
+git -c user.name="AI Reading Assistant" -c user.email="ara@local" commit -m "..."
+```
+
+```
+feat(M1): 支持 TXT/Markdown 导入与分段渲染
+
+- 新增分段算法（空行分段 + 超长段按句二次切分）
+- 新增 TXT/MD 导入器，统一组装 Doc 与 Block
+- 新增 useDocStore、标签卡、段落渲染（data-block-id）与拖拽导入
+- 顶栏导入按钮接入真实文件选择；补充示例文本与 M1 开发日志
+```
+
+- 提交号：**`4caf1f9`**
+- 统计：`14 files changed, 616 insertions(+), 17 deletions(-)`
+- 作者：同上（临时身份，配置仍未设置）
+
+---
+
 ## 提交历史
 
 | 提交号 | 类型 | 说明 | 文件数 |
 | --- | --- | --- | --- |
+| `4caf1f9` | feat(M1) | 支持 TXT/Markdown 导入与分段渲染 | 14 |
 | `c9d7a54` | feat(M0) | 搭建项目骨架与环境 | 20 |
+
+---
+
+## 附：常用命令速查
+
+| 场景 | 命令 |
+| --- | --- |
+| 看当前改动 | `git status` / `git diff` |
+| 暂存指定文件 | `git add src/App.tsx` |
+| 提交 | `git commit -m "feat(M2): 支持选中标注"` |
+| 看历史（图形化） | `git log --oneline --graph --all` |
+| 看某次提交改了什么 | `git show 4caf1f9 --stat` |
+| 撤销未暂存的改动 | `git checkout -- 文件名` |
+| 提交信息规范 | `feat` 新功能 / `fix` 修 bug / `refactor` 重构 / `docs` 文档 / `chore` 杂项 |
+
+### 提交节奏（按开发方案，每个里程碑一次）
+
+```
+M1 导入与阅读 ✅ 4caf1f9
+M2 用户标注   → feat(M2): 支持选中标注、右键编辑与色板
+M3 对话与 AI  → feat(M3): 接入 AI 流式对话
+M4 AI 标注    → feat(M4): AI 回答依据自动回写原文标注
+M5 数据管理   → feat(M5): IndexedDB 持久化与会话管理
+M6 打磨       → chore(M6): README、演示脚本与打包
+```
