@@ -135,3 +135,10 @@ export interface LlmConfig {
   model: string;
   temperature: number;
 }
+
+/** 待发送的「原文引用」：用户在右栏选中文字后自动进入输入框上下文 */
+export interface DraftQuote {
+  docId: string;
+  blockId: string;
+  text: string;
+}

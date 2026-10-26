@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .vite/
+tests/.tmp/
+tests/.out*.cjs
 *.local
 .DS_Store
 Thumbs.db

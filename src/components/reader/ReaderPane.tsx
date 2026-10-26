@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useDocStore } from '../../store/useDocStore';
 import { useAnnStore } from '../../store/useAnnStore';
+import { useChatStore } from '../../store/useChatStore';
 import { useImportDocs } from '../../hooks/useImportDocs';
 import { rangeToAnchors } from '../../core/anchor';
 import { groupByBlock } from '../../core/segment';
@@ -37,6 +38,9 @@ export default function ReaderPane() {
   const updateAnnotation = useAnnStore((s) => s.updateAnnotation);
   const clearByDoc = useAnnStore((s) => s.clearByDoc);
   const unhideByDoc = useAnnStore((s) => s.unhideByDoc);
+
+  // 选中的文字同时成为"待发送的引用"，左栏输入框会显示这个 chip
+  const setDraftQuote = useChatStore((s) => s.setDraftQuote);
 
   const [dragOver, setDragOver] = useState(false);
   const [toolbar, setToolbar] = useState<{ x: number; y: number } | null>(null);
@@ -101,6 +105,18 @@ export default function ReaderPane() {
     selectionRef.current = range.cloneRange();
     const rect = range.getBoundingClientRect();
     setToolbar({ x: rect.left + rect.width / 2, y: rect.top });
+
+    // 同步给左侧输入框：选了什么就问什么（只取前 200 字，避免塞爆上下文）
+    if (activeDoc) {
+      const anchors = rangeToAnchors(range, activeDoc.blocks);
+      if (anchors.length > 0) {
+        setDraftQuote({
+          docId: activeDoc.id,
+          blockId: anchors[0].blockId,
+          text: selection.toString().trim().slice(0, 200),
+        });
+      }
+    }
   };
 
   /** 用当前选区创建标注（跨段落选区会拆成多条） */

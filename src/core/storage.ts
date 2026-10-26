@@ -1,4 +1,4 @@
-import type { Annotation, ColorToken } from '../types';
+import type { Annotation, ColorToken, LlmConfig } from '../types';
 
 /**
  * 持久化层（M2 版本：localStorage）
@@ -46,5 +46,34 @@ function write(key: string, value: unknown): void {
 export const loadAnnotations = (): Annotation[] => read<Annotation[]>(KEY_ANN, []);
 export const saveAnnotations = (list: Annotation[]): void => write(KEY_ANN, list);
 
-export const loadColorPrefs = (): ColorPrefs => ({ ...DEFAULT_COLORS, ...read<Partial<ColorPrefs>>(KEY_COLOR, {}) });
+export const loadColorPrefs = (): ColorPrefs => ({ ...DEFAULT_COLORS, ...read<Partial<ColorPrefs>>(KEY_COLOR, {}), });
 export const saveColorPrefs = (prefs: ColorPrefs): void => write(KEY_COLOR, prefs);
+
+/** AI 连接设置（M3） */
+export interface Settings {
+  config: LlmConfig;
+  /** true = 演示模式，不联网 */
+  useMock: boolean;
+}
+
+const KEY_SETTINGS = 'ara.settings.v1';
+
+const DEFAULT_SETTINGS: Settings = {
+  config: {
+    // 默认给一个 OpenAI 兼容地址；换成 DeepSeek / 通义 / 本地 Ollama 都只需改这里
+    baseURL: 'https://api.deepseek.com/v1',
+    apiKey: '',
+    model: 'deepseek-chat',
+    temperature: 0.3,
+  },
+  // 首次打开默认演示模式：没有 Key 也不会报错，填好 Key 再关掉即可
+  useMock: true,
+};
+
+export const loadSettings = (): Settings => ({
+  ...DEFAULT_SETTINGS,
+  ...read<Partial<Settings>>(KEY_SETTINGS, {}),
+  config: { ...DEFAULT_SETTINGS.config, ...read<Partial<Settings>>(KEY_SETTINGS, {}).config },
+});
+
+export const saveSettings = (settings: Settings): void => write(KEY_SETTINGS, settings);

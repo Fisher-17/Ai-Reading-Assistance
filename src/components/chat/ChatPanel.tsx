@@ -1,20 +1,108 @@
-/** 左栏占位：M3 开始接入真实对话 */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useChatStore } from '../../store/useChatStore';
+import { useDocStore } from '../../store/useDocStore';
+import { buildContext } from '../../core/context';
+import MessageBubble from './MessageBubble';
+import Composer from './Composer';
+import SettingsDialog from './SettingsDialog';
+
+/** 左栏：对话区（M3） */
 export default function ChatPanel() {
+  const messages = useChatStore((s) => s.messages);
+  const streaming = useChatStore((s) => s.streaming);
+  const draftQuote = useChatStore((s) => s.draftQuote);
+  const send = useChatStore((s) => s.send);
+  const stop = useChatStore((s) => s.stop);
+  const clear = useChatStore((s) => s.clear);
+  const setDraftQuote = useChatStore((s) => s.setDraftQuote);
+  const config = useChatStore((s) => s.config);
+  const useMock = useChatStore((s) => s.useMock);
+  const setConfig = useChatStore((s) => s.setConfig);
+  const setUseMock = useChatStore((s) => s.setUseMock);
+
+  const docs = useDocStore((s) => s.docs);
+  const activeDocId = useDocStore((s) => s.activeDocId);
+
+  const [showSettings, setShowSettings] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const activeDoc = useMemo(
+    () => docs.find((d) => d.id === activeDocId) ?? null,
+    [docs, activeDocId],
+  );
+
+  // 新消息或流式追加时自动滚到底部
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages]);
+
+  const handleSend = (text: string) => {
+    // 上下文只取"选中段落 ±2 段"，不会把整本书塞进去
+    const context = buildContext(activeDoc, draftQuote);
+    void send(text, context);
+  };
+
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="border-b border-line px-4 py-2 text-sm font-medium">对话</div>
-      <div className="flex flex-1 items-center justify-center p-6">
-        <p className="text-center text-sm text-muted">
-          这里是对话区。
-          <br />
-          M3 阶段将接入 AI 流式对话，并在气泡里显示原文标注链接。
-        </p>
-      </div>
-      <div className="border-t border-line p-3">
-        <div className="rounded border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
-          输入框（M3）
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3 text-xs">
+        <span className="font-medium">对话</span>
+        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-muted">
+          {useMock ? '演示模式' : config.model}
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            onClick={() => setShowSettings(true)}
+            className="rounded px-2 py-1 text-muted hover:bg-surface-2"
+            title="AI 连接设置"
+          >
+            ⚙
+          </button>
+          <button
+            onClick={clear}
+            className="rounded px-2 py-1 text-muted hover:bg-surface-2"
+            title="清空当前对话"
+          >
+            清空
+          </button>
         </div>
       </div>
+
+      <div ref={listRef} className="scroll-thin flex-1 space-y-3 overflow-auto p-3">
+        {messages.length === 0 ? (
+          <p className="mt-8 text-center text-xs leading-6 text-muted">
+            先在右栏导入文本、选中一段文字，
+            <br />
+            再在这里提问，AI 会基于选中的原文回答。
+            <br />
+            <br />
+            当前为{useMock ? '演示模式（离线假回答）' : `真实模型 ${config.model}`}
+            ，可在 ⚙ 里切换。
+          </p>
+        ) : (
+          messages.map((m) => <MessageBubble key={m.id} message={m} />)
+        )}
+      </div>
+
+      <Composer
+        streaming={streaming}
+        quote={draftQuote}
+        onClearQuote={() => setDraftQuote(null)}
+        onSend={handleSend}
+        onStop={stop}
+      />
+
+      {showSettings && (
+        <SettingsDialog
+          config={config}
+          useMock={useMock}
+          onSave={(c, m) => {
+            setConfig(c);
+            setUseMock(m);
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
     </div>
   );
 }
