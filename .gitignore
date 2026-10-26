@@ -3,6 +3,7 @@ dist/
 .vite/
 tests/.tmp/
 tests/.out*.cjs
+dev-server.log
 *.local
 .DS_Store
 Thumbs.db
