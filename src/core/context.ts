@@ -1,4 +1,4 @@
-import type { DraftQuote, Doc, Ref } from '../types';
+import type { Annotation, DraftQuote, Doc, Ref } from '../types';
 
 /**
  * 送给 AI 的上下文组装
@@ -44,20 +44,35 @@ export function buildContext(
 }
 
 /**
- * 用户气泡底部要列出的「我带入的标注」
+ * 用户气泡底部要列出的「我这次输入添加进来的标注」
  * ------------------------------------------------------------
- * 只取**来自标注**的引用（拖进输入框的那种）：
- * 纯选区产生的引用背后没有标注，列出来点了也跳不动，所以过滤掉。
+ * 两条来源都算，一条都不能漏：
+ * 1. **拖进输入框的标注** —— 引用里带着 annotationId（主要来源）；
+ * 2. **选中的文字正好是一条已存在的标注** —— 引用本身没有 annotationId，
+ *    但按「同段 + 逐字相同」能反查到标注对象，于是补上 id 一并列出。
+ *
+ * 反过来：既不是拖进来的、也查不到对应标注的纯选区，**不列** ——
+ * 点了跳不动（没有标注可定位），列出来只会让人困惑。
  */
-export function buildUserRefs(quotes: DraftQuote[]): Ref[] {
-  return quotes
-    .filter((q) => !!q.annotationId)
-    .map((q) => ({
-      docId: q.docId,
-      blockId: q.blockId,
-      snippet: q.text,
-      annotationId: q.annotationId,
-    }));
+export function buildUserRefs(quotes: DraftQuote[], annotations: Annotation[] = []): Ref[] {
+  const refs: Ref[] = [];
+
+  for (const q of quotes) {
+    const annotationId =
+      q.annotationId ??
+      annotations.find(
+        (a) => a.docId === q.docId && a.anchor.blockId === q.blockId && a.anchor.quote === q.text,
+      )?.id;
+
+    if (!annotationId) continue;
+
+    // 同一条标注可能被重复带入（拖一次又选一次），去重后再列
+    if (refs.some((r) => r.annotationId === annotationId)) continue;
+
+    refs.push({ docId: q.docId, blockId: q.blockId, snippet: q.text, annotationId });
+  }
+
+  return refs;
 }
 
 /** 把「用户问题 + 上下文」拼成一条用户消息正文 */

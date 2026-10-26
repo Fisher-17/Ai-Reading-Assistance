@@ -101,8 +101,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 记住引用所在的第一段（给定位当"大致位置"提示，可消歧）
     const hint = get().draftQuotes[0];
 
-    // 用户气泡底部要列出"这次提问带入的标注"（拖进输入框的那些）
-    const userRefs = buildUserRefs(get().draftQuotes);
+    // 用户气泡底部要列出"这次输入添加进来的标注"：
+    // 拖进输入框的 + 选区正好命中已有标注的（所以要带上标注库一起查）
+    const userRefs = buildUserRefs(get().draftQuotes, useAnnStore.getState().annotations);
     // 没有当前会话就自动建一个（用户不需要先点"新建"才能说话）
     const convId = get().activeConvId ?? get().newConversation();
 
