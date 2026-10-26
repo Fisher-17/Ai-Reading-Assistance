@@ -4,10 +4,12 @@ import type { ColorToken } from '../../types';
 /**
  * 底部横条色板
  * ------------------------------------------------------------
- * 两组颜色：
- * 1.「我的标注」：决定下一个标注用什么颜色（当前画笔）；
- * 2.「AI 标注」：决定 AI 标注的显示颜色 —— 改它，所有 AI 标注立即变色，
- *    原理是把 CSS 变量 --hl-ai 指向另一个色值，不需要遍历修改任何数据。
+ * 只保留「AI 标注」一组颜色：改它，所有 AI 标注立即变色，
+ * 原理是把 CSS 变量 --hl-ai 指向另一个色值，不需要遍历修改任何数据。
+ *
+ * 「我的标注」的颜色不在这里选：
+ * 1. 新建标注时直接在选区上方的浮动工具条里点色块；
+ * 2. 已经画好的标注，用右键菜单改色（改完的颜色会记住，成为下一次的默认色）。
  */
 interface ColorPaletteProps {
   /** 当前文档可见标注数 */
@@ -24,31 +26,17 @@ export default function ColorPalette({
   onClear,
   onUnhide,
 }: ColorPaletteProps) {
-  const userColor = useAnnStore((s) => s.userColor);
   const aiColor = useAnnStore((s) => s.aiColor);
   const showAnnotations = useAnnStore((s) => s.showAnnotations);
-  const setUserColor = useAnnStore((s) => s.setUserColor);
   const setAiColor = useAnnStore((s) => s.setAiColor);
   const toggleShowAnnotations = useAnnStore((s) => s.toggleShowAnnotations);
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-3 border-t border-line bg-surface px-4 text-xs">
       <div className="flex items-center gap-1.5">
-        <span className="text-muted">我的标注</span>
-        {USER_COLORS.map((c) => (
-          <Swatch
-            key={c}
-            color={c}
-            active={userColor === c}
-            onClick={() => setUserColor(c)}
-          />
-        ))}
-      </div>
-
-      <div className="h-6 w-px bg-line" />
-
-      <div className="flex items-center gap-1.5">
-        <span className="text-muted">AI 标注</span>
+        <span className="text-muted" title="我的标注的颜色：新建时在浮动工具条上选，已画好的在右键菜单里改">
+          AI 标注
+        </span>
         {USER_COLORS.map((c) => (
           <Swatch
             key={c}
