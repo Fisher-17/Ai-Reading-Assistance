@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useDocStore } from '../../store/useDocStore';
+import { useAnnStore } from '../../store/useAnnStore';
 import { buildContext } from '../../core/context';
+import type { Ref } from '../../types';
 import MessageBubble from './MessageBubble';
 import Composer from './Composer';
 import SettingsDialog from './SettingsDialog';
@@ -22,6 +24,12 @@ export default function ChatPanel() {
 
   const docs = useDocStore((s) => s.docs);
   const activeDocId = useDocStore((s) => s.activeDocId);
+  const setActiveDoc = useDocStore((s) => s.setActiveDoc);
+
+  // M4：点气泡里的引用链接 → 切到对应文档 + 让原标注处闪烁
+  const focusAnnotation = useAnnStore((s) => s.focusAnnotation);
+  const showAnnotations = useAnnStore((s) => s.showAnnotations);
+  const toggleShowAnnotations = useAnnStore((s) => s.toggleShowAnnotations);
 
   const [showSettings, setShowSettings] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -40,7 +48,13 @@ export default function ChatPanel() {
   const handleSend = (text: string) => {
     // 上下文只取"选中段落 ±2 段"，不会把整本书塞进去
     const context = buildContext(activeDoc, draftQuote);
-    void send(text, context);
+    void send(text, context, activeDoc?.id);
+  };
+
+  const handleJump = (ref: Ref) => {
+    if (ref.docId !== activeDocId) setActiveDoc(ref.docId);
+    if (!showAnnotations) toggleShowAnnotations(); // 全局隐藏时先打开，否则跳过去看不到
+    if (ref.annotationId) focusAnnotation(ref.annotationId);
   };
 
   return (
@@ -80,7 +94,7 @@ export default function ChatPanel() {
             ，可在 ⚙ 里切换。
           </p>
         ) : (
-          messages.map((m) => <MessageBubble key={m.id} message={m} />)
+          messages.map((m) => <MessageBubble key={m.id} message={m} onJump={handleJump} />)
         )}
       </div>
 

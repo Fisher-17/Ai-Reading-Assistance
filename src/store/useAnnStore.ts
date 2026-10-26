@@ -36,6 +36,11 @@ interface AnnState {
   clearByDoc: (docId: string) => void;
   /** 恢复某文档内所有被单独隐藏的标注 */
   unhideByDoc: (docId: string) => void;
+  /** 需要跳转并闪烁的标注（点气泡里的引用链接时设置，M4） */
+  focusedAnnId: string | null;
+  /** 每次聚焦自增：保证连续点同一个链接也能重新触发闪烁 */
+  focusSeq: number;
+  focusAnnotation: (id: string) => void;
 }
 
 const prefs = loadColorPrefs();
@@ -79,6 +84,18 @@ export const useAnnStore = create<AnnState>((set) => ({
     set((state) => ({
       annotations: state.annotations.map((a) =>
         a.docId === docId && a.hidden ? { ...a, hidden: false } : a,
+      ),
+    })),
+
+  focusedAnnId: null,
+  focusSeq: 0,
+  focusAnnotation: (id) =>
+    set((state) => ({
+      focusedAnnId: id,
+      focusSeq: state.focusSeq + 1,
+      // 目标若被隐藏就先显示出来，否则跳过去什么都看不到
+      annotations: state.annotations.map((a) =>
+        a.id === id && a.hidden ? { ...a, hidden: false } : a,
       ),
     })),
 }));

@@ -1,20 +1,22 @@
 import { create } from 'zustand';
-import type { DraftQuote, LlmConfig, Message } from '../types';
+import type { Annotation, DraftQuote, LlmConfig, Message, Ref } from '../types';
 import { uid } from '../core/id';
 import { loadSettings, saveSettings } from '../core/storage';
 import { buildUserContent } from '../core/context';
-import { SYSTEM_PROMPT, streamChat, type ChatPayload } from '../services/llm';
+import { locateQuote } from '../core/locate';
+import { SYSTEM_PROMPT_ANNOTATE, AnswerExtractor, parseAiReply } from '../services/aiProtocol';
+import { streamChat, type ChatPayload } from '../services/llm';
 import { streamMock } from '../services/mock';
+import { useAnnStore } from './useAnnStore';
+import { getDocState } from './useDocStore';
 
 /**
- * 对话 Store（M3）
+ * 对话 Store（M3 建立，M4 增加「AI 反向标注」）
  * ------------------------------------------------------------
- * 职责：
- * 1. 保存消息流与流式状态；
- * 2. 保存 AI 连接配置（演示模式开关）；
- * 3. 保存"待发送的原文引用"（右栏选中文字后自动填入）。
- *
- * 消息目前只在内存里，M5 接入 IndexedDB 后加"会话"概念并持久化。
+ * M4 的新流程：
+ *   模型输出 JSON → AnswerExtractor 边流边把 answer 正文显示出来 →
+ *   流结束后 parseAiReply() 解析 → locateQuote() 把每条引用还原成锚点 →
+ *   addAnnotations() 落地成 AI 标注 → 消息上挂 refs（气泡里的跳转链接）。
  */
 interface ChatState {
   config: LlmConfig;
@@ -26,7 +28,7 @@ interface ChatState {
   setConfig: (config: LlmConfig) => void;
   setUseMock: (v: boolean) => void;
   setDraftQuote: (q: DraftQuote | null) => void;
-  send: (text: string, context: string) => Promise<void>;
+  send: (text: string, context: string, docId?: string) => Promise<void>;
   stop: () => void;
   clear: () => void;
 }
@@ -47,8 +49,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setUseMock: (useMock) => set({ useMock }),
   setDraftQuote: (draftQuote) => set({ draftQuote }),
 
-  send: async (text, context) => {
+  send: async (text, context, docId) => {
     if (get().streaming) return;
+
+    // 记住用户选中的段（给定位当"大致位置"提示，可消歧）
+    const hint = get().draftQuote;
 
     const userMessage: Message = {
       id: uid('msg'),
@@ -68,7 +73,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       status: 'streaming',
     };
 
-    // 先把两条消息放进列表（用户消息 + 空占位），之后流式往占位里追加文字
     set((state) => ({
       messages: [...state.messages, userMessage, placeholder],
       streaming: true,
@@ -80,12 +84,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         messages: state.messages.map((m) =>
           m.id === assistantId ? { ...m, text: m.text + chunk } : m,
         ),
-      }));
-
-    const finish = (status: Message['status']) =>
-      set((state) => ({
-        messages: state.messages.map((m) => (m.id === assistantId ? { ...m, status } : m)),
-        streaming: false,
       }));
 
     // 给模型看的最后一条用户消息要带上原文上下文；界面上仍然只显示问题本身
@@ -101,9 +99,40 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     controller = new AbortController();
 
+    // M4：流式过程中只把 answer 正文显示出来，不把 JSON 花括号打到界面上
+    const extractor = new AnswerExtractor();
+
+    const onDone = (full: string) => {
+      const parsed = parseAiReply(full);
+
+      if (parsed) {
+        const refs = applyAiAnnotations(parsed.annotations, docId, hint?.blockId, assistantId);
+        set((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === assistantId ? { ...m, text: parsed.answer, refs, status: 'done' } : m,
+          ),
+          streaming: false,
+        }));
+        return;
+      }
+
+      // 解析失败（模型没按格式输出）：保留已经流出来的正文，正文为空才退回原始文本
+      set((state) => ({
+        messages: state.messages.map((m) =>
+          m.id === assistantId
+            ? { ...m, text: m.text.trim() || full || '（模型没有返回可解析的内容）', status: 'done' }
+            : m,
+        ),
+        streaming: false,
+      }));
+    };
+
     const handlers = {
-      onDelta: appendDelta,
-      onDone: () => finish('done'),
+      onDelta: (chunk: string) => {
+        const visible = extractor.push(chunk);
+        if (visible) appendDelta(visible);
+      },
+      onDone,
       onError: (error: Error) => {
         set((state) => ({
           messages: state.messages.map((m) =>
@@ -117,11 +146,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     };
 
     if (get().useMock) {
-      await streamMock([{ role: 'system', content: SYSTEM_PROMPT }, ...history], handlers, controller.signal);
+      await streamMock(
+        [{ role: 'system', content: SYSTEM_PROMPT_ANNOTATE }, ...history],
+        handlers,
+        controller.signal,
+      );
     } else {
       await streamChat(
         get().config,
-        [{ role: 'system', content: SYSTEM_PROMPT }, ...history],
+        [{ role: 'system', content: SYSTEM_PROMPT_ANNOTATE }, ...history],
         handlers,
         controller.signal,
       );
@@ -144,6 +177,66 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   clear: () => set({ messages: [], draftQuote: null }),
 }));
+
+/**
+ * 把 AI 返回的引用落地成标注
+ * ------------------------------------------------------------
+ * 两条防线：
+ * 1. locateQuote 找不到（AI 抄错了）→ 丢弃，绝不画一个错的高亮；
+ * 2. 同一位置已有 AI 标注 → 去重，避免重复提问把原文涂满。
+ */
+function applyAiAnnotations(
+  payload: { quote: string; note?: string }[],
+  docId: string | undefined,
+  hintBlockId: string | undefined,
+  messageId: string,
+): Ref[] {
+  if (!docId) return [];
+  const doc = getDocState().docs.find((d) => d.id === docId) ?? null;
+  if (!doc) return [];
+
+  const created: Annotation[] = [];
+  const refs: Ref[] = [];
+
+  for (const item of payload) {
+    const anchor = locateQuote(doc, item.quote, hintBlockId);
+    if (!anchor) continue; // 定位失败就跳过，宁缺勿错
+
+    const duplicated = useAnnStore
+      .getState()
+      .annotations.some(
+        (a) =>
+          a.author === 'ai' &&
+          a.anchor.blockId === anchor.blockId &&
+          a.anchor.start === anchor.start &&
+          a.anchor.end === anchor.end,
+      );
+    if (duplicated) continue;
+
+    const now = Date.now();
+    const annotation: Annotation = {
+      id: uid('ann'),
+      docId: doc.id,
+      author: 'ai',
+      anchor,
+      color: 'ai', // 具体色值由底部色板的 --hl-ai 决定
+      note: item.note,
+      createdAt: now,
+      updatedAt: now,
+      messageId,
+    };
+    created.push(annotation);
+    refs.push({
+      annotationId: annotation.id,
+      docId: doc.id,
+      blockId: anchor.blockId,
+      snippet: anchor.quote,
+    });
+  }
+
+  if (created.length > 0) useAnnStore.getState().addAnnotations(created);
+  return refs;
+}
 
 /** 配置变化时落盘（与 useAnnStore 同样的套路） */
 useChatStore.subscribe((state) => {

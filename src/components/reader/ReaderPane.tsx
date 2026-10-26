@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDocStore } from '../../store/useDocStore';
 import { useAnnStore } from '../../store/useAnnStore';
 import { useChatStore } from '../../store/useChatStore';
@@ -73,6 +73,23 @@ export default function ReaderPane() {
     () => docAnnotations.filter((a) => a.hidden).length,
     [docAnnotations],
   );
+
+  // M4：对话气泡里的「引用链接」指向某条标注 → 滚过去并闪三下
+  const focusedAnnId = useAnnStore((s) => s.focusedAnnId);
+  const focusSeq = useAnnStore((s) => s.focusSeq);
+  useEffect(() => {
+    if (!focusedAnnId) return;
+    const el = document.querySelector<HTMLElement>(`[data-ann-id="${focusedAnnId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('hl-flash');
+    const timer = setTimeout(() => el.classList.remove('hl-flash'), 1600);
+    return () => {
+      clearTimeout(timer);
+      el.classList.remove('hl-flash');
+    };
+    // 依赖 focusSeq 而不是 id：连点同一个链接时 id 不变，靠自增的序号重新触发
+  }, [focusSeq, focusedAnnId]);
 
   /** 鼠标松开：捕获选区，弹出浮动工具条 */
   const handleMouseUp = () => {
