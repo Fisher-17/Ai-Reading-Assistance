@@ -1,0 +1,84 @@
+/**
+ * 主题变量：三套配色 + 高亮色板
+ * ------------------------------------------------------------
+ * 关键点：组件里只用 Tailwind 的颜色名（bg-surface / text-fg 等），
+ * 这些名字在 tailwind.config.js 里映射到下面的 CSS 变量。
+ * 因此换主题 = 换一份变量，组件代码一行都不用改。
+ */
+
+:root,
+[data-theme='light'] {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f0f1f4;
+  --border: #e3e5ea;
+  --fg: #1f2328;
+  --fg-muted: #6b7280;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+
+  /* 用户高亮色板（M2 使用，先定义好） */
+  --hl-yellow: #fde68a;
+  --hl-green: #bbf7d0;
+  --hl-blue: #bfdbfe;
+  --hl-pink: #fbcfe8;
+  --hl-purple: #ddd6fe;
+  /* AI 标注色：可在「底部色板」里更换 */
+  --hl-ai: #fed7aa;
+}
+
+[data-theme='dark'] {
+  --bg: #16181d;
+  --surface: #1e2127;
+  --surface-2: #252932;
+  --border: #333842;
+  --fg: #e6e8eb;
+  --fg-muted: #9aa1ac;
+  --accent: #60a5fa;
+  --accent-fg: #0b1220;
+
+  /* 暗色下高亮用低饱和 + 半透明，避免刺眼 */
+  --hl-yellow: #6b5a1e;
+  --hl-green: #1f5137;
+  --hl-blue: #1e3a5f;
+  --hl-pink: #5c2b43;
+  --hl-purple: #3b3560;
+  --hl-ai: #5c3a18;
+}
+
+[data-theme='sepia'] {
+  --bg: #f4ecd8;
+  --surface: #fbf5e6;
+  --surface-2: #efe6cf;
+  --border: #ded2b8;
+  --fg: #4b3f2f;
+  --fg-muted: #8a7a60;
+  --accent: #a1622a;
+  --accent-fg: #fffaf0;
+
+  --hl-yellow: #f6dd9a;
+  --hl-green: #cfe0b4;
+  --hl-blue: #c3d7e8;
+  --hl-pink: #eec9d2;
+  --hl-purple: #d8cbe6;
+  --hl-ai: #e9cba4;
+}
+
+/* 主题切换时的过渡动画 */
+html,
+body {
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* 高亮基础样式（M2 会在此基础上扩展） */
+.hl {
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+}
+.hl-yellow { background: var(--hl-yellow); }
+.hl-green  { background: var(--hl-green); }
+.hl-blue   { background: var(--hl-blue); }
+.hl-pink   { background: var(--hl-pink); }
+.hl-purple { background: var(--hl-purple); }
+.hl-ai     { background: var(--hl-ai); }
