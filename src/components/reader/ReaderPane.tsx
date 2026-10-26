@@ -74,7 +74,9 @@ export default function ReaderPane() {
   const handleMouseUp = () => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      // 普通点击（没有选中任何文字）：收起工具条，并取消标注的选中态
       setToolbar(null);
+      setSelectedId(null);
       selectionRef.current = null;
       return;
     }
@@ -135,6 +137,12 @@ export default function ReaderPane() {
   const openAnnotation = (id: string, x: number, y: number) => {
     setSelectedId(id);
     setMenu({ id, x, y });
+  };
+
+  /** 关闭菜单时必须同时清掉选中态，否则高亮会一直顶着那个蓝框 */
+  const closeMenu = () => {
+    setMenu(null);
+    setSelectedId(null);
   };
 
   const menuAnnotation = menu
@@ -232,7 +240,7 @@ export default function ReaderPane() {
           annotation={menuAnnotation}
           x={menu.x}
           y={menu.y}
-          onClose={() => setMenu(null)}
+          onClose={closeMenu}
           onRequestRange={(id) => setPendingRangeId(id)}
         />
       )}
