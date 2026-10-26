@@ -5,7 +5,7 @@ import { loadSettings, saveSettings } from '../core/storage';
 import { buildUserContent } from '../core/context';
 import { locateQuote } from '../core/locate';
 import { SYSTEM_PROMPT_ANNOTATE, AnswerExtractor, parseAiReply } from '../services/aiProtocol';
-import { streamChat, type ChatPayload } from '../services/llm';
+import { streamChat, explainLlmError, type ChatPayload } from '../services/llm';
 import { streamMock } from '../services/mock';
 import { deleteConversation, saveConversation } from '../services/db';
 import { useAnnStore } from './useAnnStore';
@@ -188,7 +188,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => ({
           messages: state.messages.map((m) =>
             m.id === assistantId
-              ? { ...m, text: `⚠️ 请求失败：${error.message}`, status: 'error' }
+              ? { ...m, text: `⚠️ ${explainLlmError(error)}`, status: 'error' }
               : m,
           ),
           streaming: false,
