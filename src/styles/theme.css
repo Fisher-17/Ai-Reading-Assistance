@@ -70,11 +70,17 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* 高亮基础样式（M2 会在此基础上扩展） */
+/* 高亮基础样式 */
 .hl {
   border-radius: 2px;
   padding: 0 1px;
   cursor: pointer;
+  color: inherit; /* mark 元素默认字色是黑色，暗色主题下会看不清 */
+}
+/* 选中态：给个外轮廓，方便确认"我正在编辑哪一条" */
+.hl-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .hl-yellow { background: var(--hl-yellow); }
 .hl-green  { background: var(--hl-green); }

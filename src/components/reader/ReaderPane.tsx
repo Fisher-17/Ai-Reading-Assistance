@@ -1,14 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useDocStore } from '../../store/useDocStore';
+import { useAnnStore } from '../../store/useAnnStore';
 import { useImportDocs } from '../../hooks/useImportDocs';
+import { rangeToAnchors } from '../../core/anchor';
+import { groupByBlock } from '../../core/segment';
+import { uid } from '../../core/id';
+import type { Annotation, ColorToken } from '../../types';
 import BlockView from './BlockView';
 import TabBar from './TabBar';
+import ColorPalette from '../annot/ColorPalette';
+import SelectionToolbar from '../annot/SelectionToolbar';
+import AnnotationPopover from '../annot/AnnotationPopover';
+
+/** 模块级空数组：保持引用稳定，避免没有标注的段落每次渲染都触发 useMemo 重算 */
+const EMPTY: Annotation[] = [];
 
 /**
- * 右栏：阅读区（M1）
+ * 右栏：阅读 + 标注（M2）
  * ------------------------------------------------------------
- * 本期职责：显示已导入文档的标签卡 + 分段正文，支持「点击导入」与「拖拽导入」。
- * 后续：M2 在此之上加标注层，M5 加检索侧栏。
+ * 交互流程：
+ *   选中文字 → mouseup 记录 Range 并弹出浮动工具条 → 点色块/批注 →
+ *   rangeToAnchors() 换算成 Anchor → 存入 useAnnStore → 段落重新分段渲染出 <mark>。
+ *   已标注的文字：左键或右键打开菜单（改色 / 改范围 / 改批注 / 隐藏 / 删除）。
  */
 export default function ReaderPane() {
   const docs = useDocStore((s) => s.docs);
@@ -17,27 +30,128 @@ export default function ReaderPane() {
   const removeDoc = useDocStore((s) => s.removeDoc);
   const importDocs = useImportDocs();
 
-  // 拖放高亮态
+  const allAnnotations = useAnnStore((s) => s.annotations);
+  const showAnnotations = useAnnStore((s) => s.showAnnotations);
+  const userColor = useAnnStore((s) => s.userColor);
+  const addAnnotations = useAnnStore((s) => s.addAnnotations);
+  const updateAnnotation = useAnnStore((s) => s.updateAnnotation);
+  const clearByDoc = useAnnStore((s) => s.clearByDoc);
+  const unhideByDoc = useAnnStore((s) => s.unhideByDoc);
+
   const [dragOver, setDragOver] = useState(false);
+  const [toolbar, setToolbar] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** 「调整范围」模式下待更新的标注 id */
+  const [pendingRangeId, setPendingRangeId] = useState<string | null>(null);
+
+  const selectionRef = useRef<Range | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const activeDoc = useMemo(
     () => docs.find((d) => d.id === activeDocId) ?? null,
     [docs, activeDocId],
   );
 
+  const docAnnotations = useMemo(
+    () => allAnnotations.filter((a) => a.docId === activeDocId),
+    [allAnnotations, activeDocId],
+  );
+
+  // 两个层级都能隐藏：全局开关（底部色板）+ 单条 hidden 标记（右键菜单）
+  const visibleAnnotations = useMemo(
+    () => (showAnnotations ? docAnnotations.filter((a) => !a.hidden) : []),
+    [docAnnotations, showAnnotations],
+  );
+
+  const grouped = useMemo(() => groupByBlock(visibleAnnotations), [visibleAnnotations]);
+  const hiddenCount = useMemo(
+    () => docAnnotations.filter((a) => a.hidden).length,
+    [docAnnotations],
+  );
+
+  /** 鼠标松开：捕获选区，弹出浮动工具条 */
+  const handleMouseUp = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      setToolbar(null);
+      selectionRef.current = null;
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!contentRef.current?.contains(range.commonAncestorContainer)) {
+      setToolbar(null);
+      return;
+    }
+
+    // 「调整范围」模式：把新选区直接写回那条标注
+    if (pendingRangeId && activeDoc) {
+      const anchors = rangeToAnchors(range, activeDoc.blocks);
+      if (anchors.length > 0) {
+        updateAnnotation(pendingRangeId, { anchor: anchors[0] });
+      }
+      setPendingRangeId(null);
+      selection.removeAllRanges();
+      setToolbar(null);
+      return;
+    }
+
+    selectionRef.current = range.cloneRange();
+    const rect = range.getBoundingClientRect();
+    setToolbar({ x: rect.left + rect.width / 2, y: rect.top });
+  };
+
+  /** 用当前选区创建标注（跨段落选区会拆成多条） */
+  const createAnnotation = (color: ColorToken, withNote: boolean) => {
+    const range = selectionRef.current;
+    if (!range || !activeDoc) return;
+
+    const anchors = rangeToAnchors(range, activeDoc.blocks);
+    if (anchors.length === 0) return;
+
+    const now = Date.now();
+    const list: Annotation[] = anchors.map((anchor) => ({
+      id: uid('ann'),
+      docId: activeDoc.id,
+      author: 'user',
+      anchor,
+      color,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    addAnnotations(list);
+    window.getSelection()?.removeAllRanges();
+    selectionRef.current = null;
+
+    const pos = toolbar;
+    setToolbar(null);
+    if (withNote && pos) {
+      setSelectedId(list[0].id);
+      setMenu({ id: list[0].id, x: pos.x, y: pos.y });
+    }
+  };
+
+  const openAnnotation = (id: string, x: number, y: number) => {
+    setSelectedId(id);
+    setMenu({ id, x, y });
+  };
+
+  const menuAnnotation = menu
+    ? (docAnnotations.find((a) => a.id === menu.id) ?? null)
+    : null;
+
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    if (e.dataTransfer.files.length > 0) {
-      await importDocs(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files.length > 0) await importDocs(e.dataTransfer.files);
   };
 
   return (
     <div
       className="flex h-full flex-col bg-bg"
       onDragOver={(e) => {
-        e.preventDefault(); // 不阻止默认行为的话，浏览器会直接打开该文件
+        e.preventDefault();
         setDragOver(true);
       }}
       onDragLeave={() => setDragOver(false)}
@@ -50,12 +164,22 @@ export default function ReaderPane() {
         onClose={removeDoc}
       />
 
-      <div className="scroll-thin relative flex-1 overflow-auto p-8">
+      <div
+        ref={contentRef}
+        onMouseUp={handleMouseUp}
+        className="scroll-thin relative flex-1 overflow-auto p-8"
+      >
         {activeDoc ? (
           <article className="mx-auto max-w-2xl text-[15px]">
             <h1 className="mb-6 text-lg font-semibold">{activeDoc.title}</h1>
             {activeDoc.blocks.map((block) => (
-              <BlockView key={block.id} block={block} />
+              <BlockView
+                key={block.id}
+                block={block}
+                annotations={grouped.get(block.id) ?? EMPTY}
+                selectedId={selectedId}
+                onOpenAnnotation={openAnnotation}
+              />
             ))}
           </article>
         ) : (
@@ -69,19 +193,49 @@ export default function ReaderPane() {
         )}
       </div>
 
-      <div className="h-12 shrink-0 border-t border-line bg-surface px-4">
-        <div className="flex h-full items-center gap-2 text-xs text-muted">
-          <span>底部横条色板（M2）</span>
-          {['yellow', 'green', 'blue', 'pink', 'purple', 'ai'].map((c) => (
-            <span key={c} className={`hl hl-${c} h-5 w-5 rounded`} title={c} />
-          ))}
-          {activeDoc && (
-            <span className="ml-auto">
-              {activeDoc.blocks.length} 段 · 约 {countChars(activeDoc)} 字
-            </span>
-          )}
+      {pendingRangeId && (
+        <div className="flex items-center gap-2 border-t border-line bg-surface-2 px-4 py-2 text-xs text-accent">
+          <span>请重新选中一段文字，作为这条标注的新范围</span>
+          <button
+            onClick={() => setPendingRangeId(null)}
+            className="rounded border border-line px-2 py-0.5 text-muted"
+          >
+            取消
+          </button>
         </div>
-      </div>
+      )}
+
+      <ColorPalette
+        count={docAnnotations.length}
+        hiddenCount={hiddenCount}
+        onUnhide={() => activeDocId && unhideByDoc(activeDocId)}
+        onClear={() => {
+          if (!activeDocId) return;
+          if (window.confirm('清空当前文档的所有标注？（原文不受影响）')) {
+            clearByDoc(activeDocId);
+          }
+        }}
+      />
+
+      {toolbar && (
+        <SelectionToolbar
+          x={toolbar.x}
+          y={toolbar.y}
+          currentColor={userColor}
+          onCreate={(c) => createAnnotation(c, false)}
+          onCreateWithNote={() => createAnnotation(userColor, true)}
+        />
+      )}
+
+      {menu && menuAnnotation && (
+        <AnnotationPopover
+          annotation={menuAnnotation}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          onRequestRange={(id) => setPendingRangeId(id)}
+        />
+      )}
     </div>
   );
 }
@@ -91,10 +245,7 @@ function EmptyState() {
     <div className="mx-auto max-w-md text-center text-sm text-muted">
       <p className="mb-2">还没有导入任何文本</p>
       <p>点击顶栏「导入」，或把 .txt / .md 文件直接拖到这里</p>
+      <p className="mt-4 text-xs">导入后选中任意文字即可标注</p>
     </div>
   );
-}
-
-function countChars(doc: { blocks: { text: string }[] }) {
-  return doc.blocks.reduce((sum, b) => sum + b.text.length, 0);
 }
