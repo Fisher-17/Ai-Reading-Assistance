@@ -64,5 +64,31 @@ check(
   '【原文上下文】\n原文\n\n【我的问题】\n问题',
 );
 
+console.log('5) 多条引用：滑窗合并，同一段不能重复出现');
+const ctxTwo = buildContext(doc, [
+  { docId: 'doc1', blockId: 'doc1#5', text: '第5段内容' },
+  { docId: 'doc1', blockId: 'doc1#7', text: '第7段内容' },
+]);
+const countOf = (s: string, sub: string) => s.split(sub).length - 1;
+check('含第3段（第一个滑窗的头）', ctxTwo.includes('第3段内容'), true);
+check('含第9段（第二个滑窗的尾）', ctxTwo.includes('第9段内容'), true);
+// 正文部分每段只能出现一次（"我选中的句子"里还会再列一遍，所以只数带 >>> 的正文行）
+check('第5段正文只出现一次（滑窗已合并）', countOf(ctxTwo, '>>> 第5段内容'), 1);
+check('第7段正文只出现一次', countOf(ctxTwo, '>>> 第7段内容'), 1);
+check('两条引用都列出来', ctxTwo.includes('- 第5段内容') && ctxTwo.includes('- 第7段内容'), true);
+
+console.log('6) 两条引用离得远 → 两段独立滑窗，中间的不带');
+const ctxFar = buildContext(doc, [
+  { docId: 'doc1', blockId: 'doc1#1', text: '第1段内容' },
+  { docId: 'doc1', blockId: 'doc1#9', text: '第9段内容' },
+]);
+check('含第0段', ctxFar.includes('第0段内容'), true);
+check('含第10段', ctxFar.includes('第10段内容'), true);
+check('不含中间的第5段', ctxFar.includes('第5段内容'), false);
+
+console.log('7) 引用可以有 0 条，也可以被过滤');
+check('空数组 → 不塞原文', buildContext(doc, []), '');
+check('段落不存在 → 退化为空', buildContext(doc, [{ docId: 'doc1', blockId: '不存在', text: 'x' }]), '');
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

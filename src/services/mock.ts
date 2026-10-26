@@ -59,7 +59,14 @@ export async function streamMock(
 function pickQuotes(context: string): string[] {
   const lines = context
     .split('\n')
-    .map((l) => l.replace(/^>>>\s*/, '').trim())
+    // 去掉滑窗标记 >>>、列表符号 -、以及"我的批注"尾巴，还原成纯原文句子
+    .map((l) =>
+      l
+        .replace(/^>>>\s*/, '')
+        .replace(/^[-•]\s*/, '')
+        .replace(/（我的批注：[^）]*）/g, '')
+        .trim(),
+    )
     .filter((l) => l.length > 0 && !l.startsWith('《') && !l.startsWith('我选中的句子'));
 
   const quotes: string[] = [];

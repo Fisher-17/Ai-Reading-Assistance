@@ -136,9 +136,19 @@ export interface LlmConfig {
   temperature: number;
 }
 
-/** 待发送的「原文引用」：用户在右栏选中文字后自动进入输入框上下文 */
+/**
+ * 待发送的「原文引用」（一次提问可以带 0 条、1 条或多条）
+ * ------------------------------------------------------------
+ * 两种来源：
+ * 1. 右栏选中文字（annotationId 为空）；
+ * 2. 把标注拖进输入框（annotationId 有值，可反查标注的批注）。
+ */
 export interface DraftQuote {
   docId: string;
   blockId: string;
   text: string;
+  /** 来自哪条标注（拖动标注进输入框时有值） */
+  annotationId?: string;
+  /** 该标注的批注，一并送给模型当线索 */
+  note?: string;
 }

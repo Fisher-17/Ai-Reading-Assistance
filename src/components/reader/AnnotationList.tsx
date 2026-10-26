@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Annotation, Block } from '../../types';
 import { useAnnStore } from '../../store/useAnnStore';
+import { ANNOTATION_MIME, encodeAnnotationIds } from '../../core/dnd';
 
 /**
  * 检索标注面板（M5）
@@ -70,8 +71,14 @@ export default function AnnotationList({ blocks, annotations }: AnnotationListPr
             <li key={a.id}>
               <button
                 onClick={() => focusAnnotation(a.id)}
+                draggable
+                onDragStart={(e) => {
+                  // 从列表里也能直接把标注拖进左栏输入框
+                  e.dataTransfer.setData(ANNOTATION_MIME, encodeAnnotationIds([a.id]));
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
                 className="flex w-full items-start gap-2 rounded px-1 py-1 text-left hover:bg-surface-2"
-                title="点击跳转到原文"
+                title="点击跳转到原文；拖到左栏输入框可作为提问依据"
               >
                 <span className={`hl hl-${a.color} mt-1 h-3 w-3 shrink-0 rounded-sm`} />
                 <span className="flex-1 text-xs">

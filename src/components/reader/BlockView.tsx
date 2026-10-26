@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from 'react';
 import type { Annotation, Block } from '../../types';
 import { segmentBlock } from '../../core/segment';
+import { ANNOTATION_MIME, encodeAnnotationIds } from '../../core/dnd';
 
 /**
  * 段落渲染 + 标注层
@@ -10,6 +11,10 @@ import { segmentBlock } from '../../core/segment';
  *
  * 重叠处理（本期方案）：最上层（最后创建）的颜色作为背景色，
  * 第二层用 inset 下边框露出来 —— 这样两条交叉标注都能被看见。
+ *
+ * 每个 <mark> 都是 draggable：拖到左栏输入框就变成"这次提问的依据"。
+ * 代价：从高亮内部开始拖动鼠标时不会选中文字（浏览器判定为拖元素），
+ * 想跨高亮选文字，从高亮外的文字开始拖即可。
  */
 interface BlockViewProps {
   block: Block;
@@ -58,6 +63,12 @@ export default function BlockView({
           <mark
             key={i}
             data-ann-id={topId}
+            draggable
+            onDragStart={(e) => {
+              // 把这条标注的 id 放进 dataTransfer：拖到左边输入框即可作为提问依据
+              e.dataTransfer.setData(ANNOTATION_MIME, encodeAnnotationIds([topId]));
+              e.dataTransfer.effectAllowed = 'copy';
+            }}
             className={`hl hl-${top.color} ${selectedId === topId ? 'hl-selected' : ''}`}
             style={
               second ? { boxShadow: `inset 0 -2px 0 var(--hl-${second.color})` } : undefined

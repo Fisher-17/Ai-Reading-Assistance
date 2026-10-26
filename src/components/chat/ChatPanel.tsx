@@ -14,11 +14,13 @@ import { useUiStore } from '../../store/useUiStore';
 export default function ChatPanel() {
   const messages = useChatStore((s) => s.messages);
   const streaming = useChatStore((s) => s.streaming);
-  const draftQuote = useChatStore((s) => s.draftQuote);
+  const draftQuotes = useChatStore((s) => s.draftQuotes);
   const send = useChatStore((s) => s.send);
   const stop = useChatStore((s) => s.stop);
   const clear = useChatStore((s) => s.clear);
-  const setDraftQuote = useChatStore((s) => s.setDraftQuote);
+  const removeDraftQuote = useChatStore((s) => s.removeDraftQuote);
+  const clearDraftQuotes = useChatStore((s) => s.clearDraftQuotes);
+  const addDraftQuote = useChatStore((s) => s.addDraftQuote);
   const config = useChatStore((s) => s.config);
   const useMock = useChatStore((s) => s.useMock);
   const setConfig = useChatStore((s) => s.setConfig);
@@ -29,6 +31,7 @@ export default function ChatPanel() {
   const setActiveDoc = useDocStore((s) => s.setActiveDoc);
 
   // M4：点气泡里的引用链接 → 切到对应文档 + 让原标注处闪烁
+  const annotations = useAnnStore((s) => s.annotations);
   const focusAnnotation = useAnnStore((s) => s.focusAnnotation);
   const showAnnotations = useAnnStore((s) => s.showAnnotations);
   const toggleShowAnnotations = useAnnStore((s) => s.toggleShowAnnotations);
@@ -51,9 +54,27 @@ export default function ChatPanel() {
   }, [messages]);
 
   const handleSend = (text: string) => {
-    // 上下文只取"选中段落 ±2 段"，不会把整本书塞进去
-    const context = buildContext(activeDoc, draftQuote);
-    void send(text, context, activeDoc?.id);
+    // 上下文以"引用所在文档"为准（可能不是当前激活的文档），只取引用段落 ±2 段
+    const contextDoc = draftQuotes[0]
+      ? (docs.find((d) => d.id === draftQuotes[0].docId) ?? activeDoc)
+      : activeDoc;
+    const context = buildContext(contextDoc, draftQuotes);
+    void send(text, context, contextDoc?.id);
+  };
+
+  /** 拖进输入框的标注 id → 查成引用加进去（可能被拖多条，也可能拖到别的东西） */
+  const handleDropAnnotations = (ids: string[]) => {
+    for (const id of ids) {
+      const ann = annotations.find((a) => a.id === id);
+      if (!ann) continue;
+      addDraftQuote({
+        docId: ann.docId,
+        blockId: ann.anchor.blockId,
+        text: ann.anchor.quote,
+        annotationId: ann.id,
+        note: ann.note,
+      });
+    }
   };
 
   const handleJump = (ref: Ref) => {
@@ -101,7 +122,9 @@ export default function ChatPanel() {
           <p className="mt-8 text-center text-xs leading-6 text-muted">
             先在右栏导入文本、选中一段文字，
             <br />
-            再在这里提问，AI 会基于选中的原文回答。
+            或把原文中的标注<b>拖进下面的输入框</b>，
+            <br />
+            再在这里提问，AI 会基于这些原文回答。
             <br />
             <br />
             当前为{useMock ? '演示模式（离线假回答）' : `真实模型 ${config.model}`}
@@ -114,8 +137,10 @@ export default function ChatPanel() {
 
       <Composer
         streaming={streaming}
-        quote={draftQuote}
-        onClearQuote={() => setDraftQuote(null)}
+        quotes={draftQuotes}
+        onRemoveQuote={removeDraftQuote}
+        onClearQuotes={clearDraftQuotes}
+        onDropAnnotations={handleDropAnnotations}
         onSend={handleSend}
         onStop={stop}
       />

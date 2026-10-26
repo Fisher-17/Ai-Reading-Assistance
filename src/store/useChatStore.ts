@@ -23,14 +23,20 @@ interface ChatState {
   useMock: boolean;
   messages: Message[];
   streaming: boolean;
-  draftQuote: DraftQuote | null;
+  /** 本次提问携带的原文引用：0 条、1 条或多条都可以 */
+  draftQuotes: DraftQuote[];
   /** 历史会话（按更新时间倒序） */
   conversations: Conversation[];
   activeConvId: string | null;
 
   setConfig: (config: LlmConfig) => void;
   setUseMock: (v: boolean) => void;
-  setDraftQuote: (q: DraftQuote | null) => void;
+  /** 右栏选中文字：替换掉旧的"选区引用"（拖进来的标注引用保留） */
+  setSelectionQuote: (q: DraftQuote | null) => void;
+  /** 拖入标注：追加一条（同一条标注或同一段文字不会重复添加） */
+  addDraftQuote: (q: DraftQuote) => void;
+  removeDraftQuote: (index: number) => void;
+  clearDraftQuotes: () => void;
   send: (text: string, context: string, docId?: string) => Promise<void>;
   stop: () => void;
   clear: () => void;
@@ -42,6 +48,9 @@ interface ChatState {
   deleteConversation: (id: string) => void;
 }
 
+/** 一次提问最多带几条引用：再多就会把上下文撑得很长（贵 + 容易超 token） */
+export const MAX_DRAFT_QUOTES = 8;
+
 /** 模块级保存 AbortController：点"停止"时中断 fetch 流 */
 let controller: AbortController | null = null;
 
@@ -52,19 +61,45 @@ export const useChatStore = create<ChatState>((set, get) => ({
   useMock: settings.useMock,
   messages: [],
   streaming: false,
-  draftQuote: null,
+  draftQuotes: [],
   conversations: [],
   activeConvId: null,
 
   setConfig: (config) => set({ config }),
   setUseMock: (useMock) => set({ useMock }),
-  setDraftQuote: (draftQuote) => set({ draftQuote }),
+
+  setSelectionQuote: (quote) =>
+    set((state) => ({
+      // 选区代表"当前的注意力焦点"，只保留最新的一条；
+      // 但用户拖进来的标注引用要留着，这样"选中一段 + 拖两条标注"可以同时成立
+      draftQuotes: [
+        ...state.draftQuotes.filter((q) => q.annotationId),
+        ...(quote ? [quote] : []),
+      ],
+    })),
+
+  addDraftQuote: (quote) =>
+    set((state) => {
+      const duplicated = state.draftQuotes.some((q) =>
+        q.annotationId && quote.annotationId
+          ? q.annotationId === quote.annotationId // 同一条标注
+          : q.blockId === quote.blockId && q.text === quote.text, // 同一段同样的文字
+      );
+      if (duplicated) return {};
+      if (state.draftQuotes.length >= MAX_DRAFT_QUOTES) return {}; // 防止上下文被撑爆
+      return { draftQuotes: [...state.draftQuotes, quote] };
+    }),
+
+  removeDraftQuote: (index) =>
+    set((state) => ({ draftQuotes: state.draftQuotes.filter((_, i) => i !== index) })),
+
+  clearDraftQuotes: () => set({ draftQuotes: [] }),
 
   send: async (text, context, docId) => {
     if (get().streaming) return;
 
-    // 记住用户选中的段（给定位当"大致位置"提示，可消歧）
-    const hint = get().draftQuote;
+    // 记住引用所在的第一段（给定位当"大致位置"提示，可消歧）
+    const hint = get().draftQuotes[0];
     // 没有当前会话就自动建一个（用户不需要先点"新建"才能说话）
     const convId = get().activeConvId ?? get().newConversation();
 
@@ -89,7 +124,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => ({
       messages: [...state.messages, userMessage, placeholder],
       streaming: true,
-      draftQuote: null,
+      draftQuotes: [], // 发出后清空：引用是"这一次提问"的，不该留到下一次
       // 记录这次会话引用了哪些文档（导出/回溯用）
       conversations: state.conversations.map((c) =>
         c.id === convId && docId && !c.docIds.includes(docId)
@@ -190,7 +225,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
   },
 
-  clear: () => set({ messages: [], draftQuote: null }),
+  clear: () => set({ messages: [], draftQuotes: [] }),
 
   hydrateConversations: (list) =>
     set((state) => {
@@ -218,7 +253,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       conversations: [conv, ...state.conversations],
       activeConvId: conv.id,
       messages: [],
-      draftQuote: null,
+      draftQuotes: [],
     }));
     return conv.id;
   },
@@ -226,7 +261,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   switchConversation: (id) => {
     const conv = get().conversations.find((c) => c.id === id);
     if (!conv) return;
-    set({ activeConvId: id, messages: conv.messages ?? [], draftQuote: null });
+    set({ activeConvId: id, messages: conv.messages ?? [], draftQuotes: [] });
   },
 
   deleteConversation: (id) =>

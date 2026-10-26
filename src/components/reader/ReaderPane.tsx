@@ -42,7 +42,7 @@ export default function ReaderPane() {
   const unhideByDoc = useAnnStore((s) => s.unhideByDoc);
 
   // 选中的文字同时成为"待发送的引用"，左栏输入框会显示这个 chip
-  const setDraftQuote = useChatStore((s) => s.setDraftQuote);
+  const setSelectionQuote = useChatStore((s) => s.setSelectionQuote);
 
   const annSearchOpen = useUiStore((s) => s.annSearchOpen);
 
@@ -131,7 +131,7 @@ export default function ReaderPane() {
     if (activeDoc) {
       const anchors = rangeToAnchors(range, activeDoc.blocks);
       if (anchors.length > 0) {
-        setDraftQuote({
+        setSelectionQuote({
           docId: activeDoc.id,
           blockId: anchors[0].blockId,
           text: selection.toString().trim().slice(0, 200),
