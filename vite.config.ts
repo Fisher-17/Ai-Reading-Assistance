@@ -6,6 +6,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // 监听所有地址（IPv4 + IPv6）。
+    // 不加这一行时 Vite 只监听 [::1]，用 127.0.0.1 访问会连不上 ——
+    // 表现为「预览窗口一片空白」，非常容易被误判成程序崩了。
+    host: true,
     open: true,
   },
 });
