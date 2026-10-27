@@ -1,6 +1,7 @@
 import type { Block, Doc, SourceType } from '../../types';
 import { blockId, uid } from '../id';
 import { markdownToBlocks } from './md';
+import { parseEpub, readEpubArchive } from './epub';
 import { txtToBlocks } from './txt';
 
 export { splitIntoBlocks } from './split';
@@ -14,13 +15,22 @@ function detectType(name: string): SourceType {
   return 'txt';
 }
 
-/** 把「文本数组」组装成一个 Doc（统一在这里生成 Block id，保证与 DOM 挂钩一致） */
-export function buildDoc(title: string, sourceType: SourceType, texts: string[]): Doc {
+/**
+ * 把「文本数组」组装成一个 Doc（统一在这里生成 Block id，保证与 DOM 挂钩一致）
+ * @param chapters 可选的章节名数组（与 texts 一一对应，EPUB 会传）
+ */
+export function buildDoc(
+  title: string,
+  sourceType: SourceType,
+  texts: string[],
+  chapters?: string[],
+): Doc {
   const id = uid('doc');
   const blocks: Block[] = texts.map((text, index) => ({
     id: blockId(id, index),
     index,
     text,
+    ...(chapters?.[index] ? { chapter: chapters[index] } : {}),
   }));
   return { id, title, sourceType, blocks, createdAt: Date.now() };
 }
@@ -29,15 +39,29 @@ export function buildDoc(title: string, sourceType: SourceType, texts: string[])
 export async function importFile(file: File): Promise<Doc> {
   const type = detectType(file.name);
 
-  // EPUB / PDF 在 M1 尚未支持（方案里列为 P2），先给出明确提示而不是静默失败
-  if (type === 'epub' || type === 'pdf') {
-    throw new Error(`${type.toUpperCase()} 导入将在后续版本支持（当前仅 TXT / Markdown）`);
+  // PDF 仍未支持（方案里列为 P2），给出明确提示而不是静默失败
+  if (type === 'pdf') {
+    throw new Error('PDF 导入将在后续版本支持（当前支持 TXT / Markdown / EPUB）');
+  }
+
+  const fallbackTitle = file.name.replace(/\.[^.]+$/, '');
+
+  // EPUB：先解压再顺着目录找正文（详见 core/importer/epub.ts）
+  if (type === 'epub') {
+    const entries = await readEpubArchive(file);
+    const { title, paragraphs } = parseEpub(entries);
+    return buildDoc(
+      title || fallbackTitle,
+      'epub',
+      paragraphs.map((p) => p.text),
+      paragraphs.map((p) => p.chapter),
+    );
   }
 
   // FileReader 用 Promise 包一层，避免回调地狱
   const raw = await file.text();
   const texts = type === 'md' ? markdownToBlocks(raw) : txtToBlocks(raw);
-  return buildDoc(file.name.replace(/\.[^.]+$/, ''), type, texts);
+  return buildDoc(fallbackTitle, type, texts);
 }
 
 /** 多文件导入：一个失败不影响其他文件 */

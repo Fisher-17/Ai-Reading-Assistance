@@ -122,7 +122,7 @@ export default function TopBar() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".txt,.md,.markdown,text/plain,text/markdown"
+          accept=".txt,.md,.markdown,.epub,text/plain,text/markdown,application/epub+zip"
           multiple
           className="hidden"
           onChange={async (e) => {
@@ -159,7 +159,9 @@ export default function TopBar() {
         />
 
         <Dropdown label="导入" title="导入原文，或导入一个阅读包">
-          <MenuItem onClick={() => fileInputRef.current?.click()}>TXT / Markdown 原文</MenuItem>
+          <MenuItem onClick={() => fileInputRef.current?.click()}>
+            原文（TXT / Markdown / EPUB）
+          </MenuItem>
           <MenuItem onClick={() => zipInputRef.current?.click()}>阅读包（.zip）</MenuItem>
           <MenuItem onClick={() => dirInputRef.current?.click()}>
             阅读包（已解压的文件夹）

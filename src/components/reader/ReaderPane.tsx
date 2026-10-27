@@ -237,7 +237,7 @@ export default function ReaderPane() {
 
         {dragOver && (
           <div className="pointer-events-none absolute inset-4 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-surface/80 text-sm text-accent">
-            松手即可导入 TXT / Markdown
+            松手即可导入 TXT / Markdown / EPUB
           </div>
         )}
       </div>
