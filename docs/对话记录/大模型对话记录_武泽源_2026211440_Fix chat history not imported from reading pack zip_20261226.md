@@ -1,7 +1,7 @@
 # 大模型对话记录_Fisher-17_Fix chat history not imported from reading pack zip_20261226
 
 > 对话录模式｜由 CodeBuddy IDE 导出的会话 JSONL 完整转换，包含用户提问、模型回答、思考过程与各轮输出文件名称。
-> 大模型人称：WorkBuddy CodeBuddy（Auto）（会话记录 `model: auto`，思考强度 high）　｜　用户人称：Fisher-17（提交前替换为你的姓名与学号）
+> 大模型人称：WorkBuddy CodeBuddy（Auto）（会话记录 `model: auto`，思考强度 high）　｜　用户人称：Fisher-17（作者代号；姓名：武泽源，学号：2026211440）
 > 会话标题：Fix chat history not imported from reading pack zip
 > 会话时间：2026-10-27 10:24:37 — 2026-10-27 14:07:17　｜　会话 ID：`d5f0afe7306c4530bb2e09640d7fef89`　｜　对话轮次：9
 
