@@ -34,7 +34,7 @@ export default function TabBar({ docs, activeDocId, onSelect, onClose }: TabBarP
                 onClose(doc.id);
               }}
               className="ml-0.5 rounded px-1 text-muted hover:bg-line hover:text-fg"
-              title="关闭"
+              title="关闭标签（记录仍留在 records/ 里，可随时从『文本记录』勾回）"
             >
               ×
             </button>

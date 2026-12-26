@@ -20,6 +20,11 @@ import { splitIntoBlocks } from './split';
  * 和 Markdown 同样的理由：渲染后屏幕上看到的字符与原始字符串不再 1:1 对应，
  * 而标注定位依赖「段内字符偏移」。所以我们只做**标签剥离**，把结构降级成纯文本段落。
  * 代价：丢失排版（加粗、图片、脚注），对"阅读理解辅助"场景可接受。
+ *
+ * 🛟 真实世界的书不都守规矩，所以有**三层兜底**（少一层就会报"spine 为空"）：
+ *   1. 编码：字节自己解，UTF-8 / UTF-16 / GBK 都能读（见 `decodeText`）；
+ *   2. 目录：spine → manifest → 容忍命名空间前缀与 URL 编码路径；
+ *   3. 扫描：目录彻底不可信时，把包里的 xhtml/html 按文件名自然排序当正文。
  */
 
 /** EPUB 包里的一个文本文件（路径用 zip 内的相对路径） */
@@ -44,10 +49,70 @@ export interface EpubContent {
 
 const normalizePath = (p: string): string => p.replace(/\\/g, '/').replace(/^\.?\//, '');
 
+/** 正文文件的扩展名（xhtml / html / htm / xht） */
+const HTML_EXT = /\.(xhtml|xht|s?html?)$/i;
+/** 值得读出来的文本文件（图片、字体、音视频一律不读） */
+const TEXT_EXT = /\.(xhtml|xht|s?html?|opf|xml|ncx)$/i;
+
+/** 目录页 / 封面 / 版权页：没有正文，兜底扫描时要排除 */
+const NON_CONTENT = /(^|[\/_.-])(nav|toc|cover|titlepage|copyright|colophon)([\/._-]|$)/i;
+
 /** 取标签里的某个属性：attrs('href="a" id="b"', 'href') → 'a' */
 function attr(tag: string, name: string): string | undefined {
   const m = new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag);
   return m ? m[1] : undefined;
+}
+
+/**
+ * 字节 → 字符串：按 BOM / 字节特征猜编码
+ * ------------------------------------------------------------
+ * JSZip 的 `async('string')` 只会按 UTF-8 解，遇到 UTF-16 或 GBK 的书
+ * 会解出一串 `\u0000` / `\uFFFD`，OPF 直接变成"看不懂的文件" → 报"spine 为空"。
+ * 中文电子书里 GBK/GB18030 很常见（老转换器、Windows 工具链），所以这里自己解。
+ */
+const stripBom = (s: string): string => (s.charCodeAt(0) === 0xfeff ? s.slice(1) : s);
+
+export function decodeText(bytes: Uint8Array): string {
+  if (bytes.length === 0) return '';
+
+  const decode = (enc: string, fatal = false): string => tryDecode(bytes, enc, fatal) ?? '';
+
+  // 1) BOM 说了算
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return decode('utf-16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return decode('utf-16be');
+
+  // 2) 没有 BOM 的 UTF-16：ASCII 字符会隔一个字节出现一个 0x00
+  const probe = Math.min(bytes.length, 512);
+  let oddZero = 0;
+  let evenZero = 0;
+  for (let i = 0; i + 1 < probe; i += 2) {
+    if (bytes[i] === 0) evenZero += 1;
+    if (bytes[i + 1] === 0) oddZero += 1;
+  }
+  if (oddZero > probe / 8 && oddZero > evenZero * 2) return decode('utf-16le');
+  if (evenZero > probe / 8 && evenZero > oddZero * 2) return decode('utf-16be');
+
+  // 3) 先按 UTF-8 严格解；解不动说明不是 UTF-8（GBK 的中文几乎必然解不动）
+  const utf8 = tryDecode(bytes, 'utf-8', true);
+  if (utf8 !== null) return utf8;
+
+  // 4) 中文书的老编码，最后退回 latin1（至少结构还在，不会白屏）
+  for (const enc of ['gb18030', 'gbk', 'big5', 'latin1']) {
+    const text = tryDecode(bytes, enc);
+    if (text !== null) return text;
+  }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function tryDecode(bytes: Uint8Array, encoding: string, fatal = false): string | null {
+  try {
+    return new TextDecoder(encoding, { fatal }).decode(bytes).replace(/^﻿/, '');
+  } catch {
+    return null;
+  }
 }
 
 /** 常见命名实体（只列书里真的会出现的那些，其余靠数字实体兜底） */
@@ -133,11 +198,17 @@ function findEntry(entries: EpubEntry[], wanted: string): EpubEntry | undefined 
   return bySuffix;
 }
 
-/** container.xml → OPF 的相对路径 */
+/** container.xml → OPF 的相对路径（会解 URL 编码，如 %20 → 空格） */
 export function parseContainer(containerXml: string): string | null {
-  const rootfile = /<rootfile\b[^>]*>/i.exec(containerXml);
+  const rootfile = /<(?:[\w.-]+:)?rootfile\b[^>]*>/i.exec(containerXml);
   if (!rootfile) return null;
-  return attr(rootfile[0], 'full-path') ?? null;
+  const raw = attr(rootfile[0], 'full-path');
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw; // 坏了就原样用，后面还有后缀匹配兜底
+  }
 }
 
 /** 把 OPF 里的相对 href 解析成 zip 内的路径（相对 OPF 所在目录） */
@@ -163,26 +234,52 @@ export interface OpfInfo {
   hrefs: string[];
 }
 
+/**
+ * 取 XML 里某一节的正文：<manifest>...</manifest>
+ * 容忍命名空间前缀（<opf:manifest>），取不到就返回空串由调用方兜底。
+ */
+function section(xml: string, name: string): string {
+  const re = new RegExp(`<(?:[\\w.-]+:)?${name}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${name}\\s*>`, 'i');
+  const m = re.exec(xml);
+  return m ? m[1] : '';
+}
+
+/** 包里所有像正文的文件（兜底扫描用）→ 按文件名自然排序（ch2 在 ch10 前面） */
+export function listHtmlEntries(entries: EpubEntry[]): string[] {
+  return entries
+    .filter((e) => HTML_EXT.test(e.path) && !NON_CONTENT.test(e.path))
+    .map((e) => normalizePath(e.path))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }));
+}
+
 /** 解析 OPF：书名 + 按阅读顺序排好的正文列表 */
 export function parseOpf(opf: string, opfPath: string): OpfInfo {
-  const titleTag = /<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i.exec(opf);
+  const titleTag = /<(?:[\w.-]+:)?title\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?title\s*>/i.exec(opf);
   const title = titleTag ? stripTags(titleTag[1]) : '';
+
+  const manifestXml = section(opf, 'manifest') || opf;
+  const spineXml = section(opf, 'spine');
 
   // manifest：id → href（只关心 html/xhtml）
   const byId = new Map<string, string>();
   const htmlHrefs: string[] = [];
-  for (const m of opf.matchAll(/<item\b[^>]*>/gi)) {
+  for (const m of manifestXml.matchAll(/<(?:[\w.-]+:)?item\b[^>]*>/gi)) {
     const id = attr(m[0], 'id');
     const href = attr(m[0], 'href');
     const type = (attr(m[0], 'media-type') ?? '').toLowerCase();
     if (!id || !href) continue;
     byId.set(id, href);
-    if (type.includes('html') || /\.x?html?$/i.test(href)) htmlHrefs.push(resolveHref(opfPath, href));
+    // properties="nav" 是目录页：只在兜底时才有价值，不该混进正文顺序
+    const props = (attr(m[0], 'properties') ?? '').toLowerCase();
+    const isNav = /\b(nav|toc)\b/.test(props);
+    if (!isNav && (type.includes('html') || HTML_EXT.test(href))) {
+      htmlHrefs.push(resolveHref(opfPath, href));
+    }
   }
 
   // spine：阅读顺序；linear="no" 通常是封面/目录等辅助页，跳过
   const hrefs: string[] = [];
-  for (const m of opf.matchAll(/<itemref\b[^>]*>/gi)) {
+  for (const m of spineXml.matchAll(/<(?:[\w.-]+:)?itemref\b[^>]*>/gi)) {
     const idref = attr(m[0], 'idref');
     if (!idref) continue;
     if ((attr(m[0], 'linear') ?? '').toLowerCase() === 'no') continue;
@@ -205,11 +302,22 @@ export function parseEpub(entries: EpubEntry[]): EpubContent {
   const opfPath = parseContainer(container.text);
   if (!opfPath) throw new Error('EPUB 结构不完整：container.xml 里没有 rootfile');
 
-  const opfEntry = findEntry(entries, opfPath);
+  const opfEntry =
+    findEntry(entries, opfPath) ?? entries.find((e) => /\.opf$/i.test(e.path)) ?? undefined;
   if (!opfEntry) throw new Error(`EPUB 结构不完整：找不到 ${opfPath}`);
 
-  const { title, hrefs } = parseOpf(opfEntry.text, opfPath);
-  if (hrefs.length === 0) throw new Error('EPUB 里没有可读的章节（spine 为空）');
+  const text = stripBom(opfEntry.text);
+  const { title, hrefs: fromOpf } = parseOpf(text, opfEntry.path);
+
+  // 目录不可信（编码不对、OPF 是残缺的、spine 和 manifest 都空）时，
+  // 最后一招：直接把包里的 xhtml/html 当正文，按文件名自然排序读一遍。
+  // 宁可顺序不完美，也不要一本书整体导入失败。
+  const hrefs = fromOpf.length > 0 ? fromOpf : listHtmlEntries(entries);
+  if (hrefs.length === 0) {
+    throw new Error(
+      `EPUB 里没有可读的章节（${opfEntry.path} 的 spine 与 manifest 都没有正文文件，包内也没有 xhtml/html）`,
+    );
+  }
 
   const paragraphs: EpubParagraph[] = [];
   let chapterNo = 0;
@@ -218,7 +326,7 @@ export function parseEpub(entries: EpubEntry[]): EpubContent {
     const entry = findEntry(entries, href);
     if (!entry) continue; // 清单里有、包里没有 → 跳过这一章，不影响整本
 
-    const { title: heading, text } = htmlToText(entry.text);
+    const { title: heading, text } = htmlToText(stripBom(entry.text));
     const parts = splitIntoBlocks(text);
     if (parts.length === 0) continue; // 空白页（封面等）
 
@@ -239,18 +347,23 @@ export function parseEpub(entries: EpubEntry[]): EpubContent {
  * ------------------------------------------------------------
  * 只读 xhtml / html / opf / xml / ncx —— 图片字体之类的一律不读，
  * 一本书几十张图，全读进内存纯属浪费。
+ *
+ * 读的是**字节**而不是 JSZip 的 `async('string')`：
+ * 后者只会按 UTF-8 解，UTF-16 / GBK 的书会直接变成读不懂的乱码。
  */
 export async function readEpubArchive(file: File): Promise<EpubEntry[]> {
   const JSZip = (await import('jszip')).default;
   const zip = await JSZip.loadAsync(file);
 
   const names = Object.keys(zip.files).filter(
-    (name) => !zip.files[name].dir && /\.(xhtml|html?|opf|xml|ncx)$/i.test(name),
+    (name) => !zip.files[name].dir && TEXT_EXT.test(name),
   );
 
   const entries: EpubEntry[] = [];
   for (const name of names) {
-    entries.push({ path: name, text: await zip.files[name].async('string') });
+    // 读字节再自己解：JSZip 的 'string' 只会按 UTF-8 解，GBK / UTF-16 的书会变乱码
+    const bytes = await zip.files[name].async('uint8array');
+    entries.push({ path: name, text: decodeText(bytes) });
   }
   return entries;
 }

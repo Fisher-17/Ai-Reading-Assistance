@@ -54,6 +54,11 @@ export interface Settings {
   config: LlmConfig;
   /** true = 演示模式，不联网 */
   useMock: boolean;
+  /**
+   * M8：规则抓不出结构时，是否多花 1 次调用让模型重建目录。
+   * 关掉 = 只用规则骨架（0 次调用），大纲会平一些但不花钱。
+   */
+  weakRead: boolean;
 }
 
 const KEY_SETTINGS = 'ara.settings.v1';
@@ -68,6 +73,7 @@ const DEFAULT_SETTINGS: Settings = {
   },
   // 首次打开默认演示模式：没有 Key 也不会报错，填好 Key 再关掉即可
   useMock: true,
+  weakRead: true,
 };
 
 export const loadSettings = (): Settings => ({

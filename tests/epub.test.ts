@@ -9,6 +9,7 @@ import JSZip from 'jszip';
 import {
   decodeEntities,
   htmlToText,
+  listHtmlEntries,
   parseContainer,
   parseEpub,
   parseOpf,
@@ -188,8 +189,112 @@ const weirdHrefs: EpubEntry[] = [
 ];
 check('URL 编码与 ../ 相对路径都能定位', parseEpub(weirdHrefs).paragraphs.length, 5);
 
-console.log('6) 真实 .epub：JSZip 打包 → 解压 → 解析');
+/* ---------------- 编码与兜底（真实书会踩的坑） ---------------- */
+
+/** 手写 UTF-16LE 字节：JS 没有 UTF-16 的 TextEncoder */
+function utf16le(s: string): Uint8Array {
+  const out = new Uint8Array(s.length * 2);
+  for (let i = 0; i < s.length; i += 1) {
+    out[i * 2] = s.charCodeAt(i) & 0xff;
+    out[i * 2 + 1] = s.charCodeAt(i) >> 8;
+  }
+  return out;
+}
+
+/** 用到的几个汉字的 GBK 码（老中文电子书常见编码） */
+const GBK: Record<string, number[]> = {
+  中: [0xd6, 0xd0],
+  文: [0xce, 0xc4],
+  书: [0xca, 0xe9],
+  第: [0xb5, 0xda],
+  一: [0xd2, 0xbb],
+  章: [0xd5, 0xc2],
+  你: [0xc4, 0xe3],
+  好: [0xba, 0xc3],
+  世: [0xca, 0xc0],
+  界: [0xbd, 0xe7],
+};
+function gbk(s: string): Uint8Array {
+  const bytes: number[] = [];
+  for (const ch of s) {
+    const code = GBK[ch];
+    if (code) bytes.push(...code);
+    else bytes.push(ch.charCodeAt(0) & 0xff);
+  }
+  return new Uint8Array(bytes);
+}
+
+const CONTAINER_ENC = CONTAINER.replace('OEBPS/content.opf', 'OEBPS/my%20book.opf');
+
+async function zipToEntries(zip: JSZip): Promise<EpubEntry[]> {
+  const buf = await zip.generateAsync({ type: 'uint8array' });
+  return readEpubArchive(buf as unknown as File);
+}
+
+async function encodingZip() {
+  console.log('7) 编码容错：UTF-16 / GBK / BOM');
+  // 1) UTF-16LE：JSZip 的 'string' 会把它解成一团乱码，OPF 直接"读不懂"
+  const z1 = new JSZip();
+  z1.file('mimetype', 'application/epub+zip');
+  z1.file('META-INF/container.xml', CONTAINER);
+  z1.file('OEBPS/content.opf', utf16le(OPF));
+  z1.file('OEBPS/text/ch1.xhtml', utf16le(CH1));
+  z1.file('OEBPS/text/ch2.xhtml', utf16le(CH2));
+  const r1 = parseEpub(await zipToEntries(z1));
+  check('UTF-16 编码的书也能解出书名', r1.title, '示例书名');
+  check('UTF-16 编码的书段落数', r1.paragraphs.length, 5);
+
+  // 2) GBK：中文老书最常见的编码
+  const z2 = new JSZip();
+  z2.file('mimetype', 'application/epub+zip');
+  z2.file('META-INF/container.xml', CONTAINER);
+  z2.file('OEBPS/content.opf', gbk(OPF.replace('示例书名', '中文书')));
+  z2.file('OEBPS/text/ch1.xhtml', gbk('<html><body><h1>第一章</h1><p>你好世界</p></body></html>'));
+  const r2 = parseEpub(await zipToEntries(z2));
+  check('GBK 编码的书名', r2.title, '中文书');
+  check('GBK 编码的正文', r2.paragraphs.map((p) => p.text), ['第一章', '你好世界']);
+
+  // 3) UTF-8 BOM
+  const z3 = new JSZip();
+  z3.file('mimetype', 'application/epub+zip');
+  z3.file('META-INF/container.xml', CONTAINER);
+  z3.file('OEBPS/content.opf', '﻿' + OPF);
+  z3.file('OEBPS/text/ch1.xhtml', CH1);
+  check('带 BOM 的 OPF', parseEpub(await zipToEntries(z3)).title, '示例书名');
+}
+
+console.log('6) 目录兜底：URL 编码路径与坏掉的 OPF');
+const encodedPath: EpubEntry[] = [
+  { path: 'META-INF/container.xml', text: CONTAINER_ENC },
+  { path: 'OEBPS/my book.opf', text: OPF },
+  { path: 'OEBPS/text/ch1.xhtml', text: CH1 },
+  { path: 'OEBPS/text/ch2.xhtml', text: CH2 },
+];
+check('container 里 full-path 带 %20', parseEpub(encodedPath).paragraphs.length, 5);
+
+// 目录全坏时：直接扫包内的 xhtml
+const broken: EpubEntry[] = [
+  { path: 'META-INF/container.xml', text: CONTAINER },
+  { path: 'OEBPS/content.opf', text: '<?xml version="1.0"?><package/>' },
+  { path: 'OEBPS/nav.xhtml', text: '<html><body><nav><ol><li>目录页</li></ol></nav></body></html>' },
+  { path: 'OEBPS/ch1.xhtml', text: CH1 },
+  { path: 'OEBPS/ch2.xhtml', text: CH2 },
+];
+const rescued = parseEpub(broken);
+check('OPF 是空壳 → 不再报「spine 为空」', rescued.paragraphs.length, 5);
+check('兜底时目录页不当正文', rescued.paragraphs.every((p) => !p.text.includes('目录页')), true);
+check(
+  '兜底顺序按文件名自然排序（ch2 在 ch10 前）',
+  listHtmlEntries([
+    { path: 'OEBPS/ch10.xhtml', text: '' },
+    { path: 'OEBPS/ch2.xhtml', text: '' },
+    { path: 'OEBPS/ch1.xhtml', text: '' },
+  ]),
+  ['OEBPS/ch1.xhtml', 'OEBPS/ch2.xhtml', 'OEBPS/ch10.xhtml'],
+);
+
 async function realZip() {
+  console.log('8) 真实 .epub：JSZip 打包 → 解压 → 解析');
   const zip = new JSZip();
   // mimetype 必须是第一个且不压缩，这里只关心解析，不纠结规范细节
   zip.file('mimetype', 'application/epub+zip');
@@ -206,6 +311,7 @@ async function realZip() {
 }
 
 async function main() {
+  await encodingZip();
   await realZip();
   console.log(`\n结果：${pass} 通过 / ${fail} 失败`);
   if (fail > 0) process.exit(1);

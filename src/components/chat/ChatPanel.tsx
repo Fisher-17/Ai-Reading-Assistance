@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../store/useChatStore';
 import { useDocStore } from '../../store/useDocStore';
 import { useAnnStore } from '../../store/useAnnStore';
-import { buildContext } from '../../core/context';
+import { buildContextBundle } from '../../core/context';
+import { getDigest } from '../../store/useDigestStore';
 import type { Ref } from '../../types';
 import MessageBubble from './MessageBubble';
 import Composer from './Composer';
@@ -25,6 +26,8 @@ export default function ChatPanel() {
   const useMock = useChatStore((s) => s.useMock);
   const setConfig = useChatStore((s) => s.setConfig);
   const setUseMock = useChatStore((s) => s.setUseMock);
+  const weakRead = useChatStore((s) => s.weakRead);
+  const setWeakRead = useChatStore((s) => s.setWeakRead);
 
   const docs = useDocStore((s) => s.docs);
   const activeDocId = useDocStore((s) => s.activeDocId);
@@ -37,6 +40,9 @@ export default function ChatPanel() {
   const toggleShowAnnotations = useAnnStore((s) => s.toggleShowAnnotations);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [draft, setDraft] = useState('');
+  /** M7.4：发送前先告诉用户"这次会带上哪些原文"，避免"AI 到底看了什么"全靠猜 */
+  const [contextHint, setContextHint] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
 
   const chatSearchOpen = useUiStore((s) => s.chatSearchOpen);
@@ -53,13 +59,57 @@ export default function ChatPanel() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  /** 上下文以"引用所在文档"为准（可能不是当前激活的文档） */
+  const contextDoc = useMemo(
+    () =>
+      draftQuotes[0]
+        ? (docs.find((d) => d.id === draftQuotes[0].docId) ?? activeDoc)
+        : activeDoc,
+    [draftQuotes, docs, activeDoc],
+  );
+
+  // M7.4：边打字边估算这次会带上什么（250ms 防抖 —— 检索是纯前端计算，但要遍历索引，
+  // 每个按键都跑一遍会在长文上感觉到卡）
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!contextDoc) {
+        setContextHint('');
+        return;
+      }
+      const bundle = buildContextBundle({
+        doc: contextDoc,
+        digest: getDigest(contextDoc.id),
+        question: draft,
+        quotes: draftQuotes,
+        readPositionBlockId: useDocStore.getState().readPositionBlockId,
+      });
+
+      const parts: string[] = [];
+      if (bundle.layers.digest) parts.push('档案');
+      if (bundle.layers.focus > 0) parts.push(`选区 ${bundle.layers.focus} 段`);
+      if (bundle.layers.retrieval > 0) parts.push(`${bundle.layers.retrieval} 个相关段落`);
+      if (bundle.layers.fallback > 0) parts.push(`${bundle.layers.fallback} 个代表段落`);
+      setContextHint(parts.length > 0 ? `本次将参考：${parts.join(' + ')}` : '');
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [draft, draftQuotes, contextDoc]);
+
   const handleSend = (text: string) => {
-    // 上下文以"引用所在文档"为准（可能不是当前激活的文档），只取引用段落 ±2 段
-    const contextDoc = draftQuotes[0]
-      ? (docs.find((d) => d.id === draftQuotes[0].docId) ?? activeDoc)
-      : activeDoc;
-    const context = buildContext(contextDoc, draftQuotes);
-    void send(text, context, contextDoc?.id);
+
+    // M7.2 三层上下文：档案层（全书视角，有档案就永不为空）
+    //              + 检索层（按问题召回最相关的段落）
+    //              + 焦点层（选区 ±2 段，优先级最高）
+    // 于是"一个字都不选"也能带着原文去提问。
+    const bundle = buildContextBundle({
+      doc: contextDoc,
+      digest: getDigest(contextDoc?.id ?? null),
+      question: text,
+      quotes: draftQuotes,
+      // 没选文字时，"正在看的那一段"当成注意力信号喂给检索层
+      readPositionBlockId: useDocStore.getState().readPositionBlockId,
+    });
+
+    void send(text, bundle.text, contextDoc?.id);
   };
 
   /** 拖进输入框的标注 id → 查成引用加进去（可能被拖多条，也可能拖到别的东西） */
@@ -138,6 +188,9 @@ export default function ChatPanel() {
       <Composer
         streaming={streaming}
         quotes={draftQuotes}
+        value={draft}
+        onChange={setDraft}
+        contextHint={contextHint}
         onRemoveQuote={removeDraftQuote}
         onClearQuotes={clearDraftQuotes}
         onDropAnnotations={handleDropAnnotations}
@@ -149,9 +202,11 @@ export default function ChatPanel() {
         <SettingsDialog
           config={config}
           useMock={useMock}
-          onSave={(c, m) => {
+          weakRead={weakRead}
+          onSave={(c, m, w) => {
             setConfig(c);
             setUseMock(m);
+            setWeakRead(w);
           }}
           onClose={() => setShowSettings(false)}
         />

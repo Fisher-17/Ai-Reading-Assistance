@@ -14,6 +14,11 @@ import { ANNOTATION_MIME, decodeAnnotationIds } from '../../core/dnd';
 interface ComposerProps {
   streaming: boolean;
   quotes: DraftQuote[];
+  /** 输入框内容（受控）：上层要用它实时估算"这次会带上哪些原文" */
+  value: string;
+  onChange: (text: string) => void;
+  /** M7.4：发送前告诉用户这次会参考什么（档案 / 相关段落 / 选区） */
+  contextHint?: string;
   onRemoveQuote: (index: number) => void;
   onClearQuotes: () => void;
   /** 拖进来的标注 id 列表 → 由上层查成引用后加入 */
@@ -25,20 +30,22 @@ interface ComposerProps {
 export default function Composer({
   streaming,
   quotes,
+  value,
+  onChange,
+  contextHint,
   onRemoveQuote,
   onClearQuotes,
   onDropAnnotations,
   onSend,
   onStop,
 }: ComposerProps) {
-  const [text, setText] = useState('');
   const [dragOver, setDragOver] = useState(false);
 
   const submit = () => {
-    const value = text.trim();
-    if (!value || streaming) return;
-    onSend(value);
-    setText('');
+    const text = value.trim();
+    if (!text || streaming) return;
+    onSend(text);
+    onChange('');
   };
 
   const handleDrop = (e: DragEvent) => {
@@ -96,14 +103,20 @@ export default function Composer({
         </div>
       )}
 
+      {contextHint && (
+        <p className="mb-1 truncate text-[11px] text-muted" title={contextHint}>
+          {contextHint}
+        </p>
+      )}
+
       <div
         className={`flex items-end gap-2 rounded ${
           dragOver ? 'ring-2 ring-accent' : ''
         }`}
       >
         <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             // Enter 发送，Shift+Enter 换行
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -129,7 +142,7 @@ export default function Composer({
         ) : (
           <button
             onClick={submit}
-            disabled={!text.trim()}
+            disabled={!value.trim()}
             className="shrink-0 rounded bg-accent px-3 py-2 text-sm text-accent-fg disabled:opacity-40"
           >
             发送

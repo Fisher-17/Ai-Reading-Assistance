@@ -81,9 +81,33 @@ export default function BlockView({
             }}
           >
             {seg.text}
+            {/* M7.3：AI 引用的角标 —— 与回答正文里的 [n] 同一个号，点它反跳回那条回答 */}
+            {top.cite !== undefined && (
+              <sup
+                data-cite={top.cite}
+                className="cite-badge"
+                title={`回答里的引用 [${top.cite}]，点击跳到那条回答`}
+                onClick={(e) => {
+                  e.stopPropagation(); // 别触发 mark 的"打开批注菜单"
+                  jumpToMessage(top.messageId);
+                }}
+              >
+                {top.cite}
+              </sup>
+            )}
           </mark>
         );
       })}
     </p>
   );
+}
+
+/** 原文角标 → 对话气泡：照着 M4「气泡 → 原文闪烁」那条路反向走一遍 */
+function jumpToMessage(messageId?: string): void {
+  if (!messageId) return;
+  const el = document.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('bubble-flash');
+  window.setTimeout(() => el.classList.remove('bubble-flash'), 1600);
 }

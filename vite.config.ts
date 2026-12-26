@@ -1,9 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+// @ts-ignore —— 服务端是普通 .mjs（不参与 tsc 编译），只在这里引入用来挂载接口
+import { archivePlugin } from './server/devPlugin.mjs';
 
 // M0 阶段配置极简：只启用 React 插件，后续需要路径别名（@/）时再扩展
 export default defineConfig({
-  plugins: [react()],
+  // archivePlugin：把「自动存档」的读写接口挂在同一个端口，
+  // 所有数据即时写进项目根目录的 records/ 文件夹（因此不再有导出按钮）
+  plugins: [react(), archivePlugin()],
+  // 相对路径引用资源（./assets/... 而不是 /assets/...）：
+  // 绝对地址只在"网站根目录"下才对，放到子目录或直接双击打开（file://）时
+  // 浏览器会去磁盘根找 /assets/... → 404 → 白屏。
+  base: './',
+  // pdfjs-dist（PDF 解析）用了 top-level await，默认的 es2020 目标会让构建直接失败
+  build: { target: 'es2022' },
+  optimizeDeps: { esbuildOptions: { target: 'es2022' } },
   server: {
     port: 5173,
     // ① 监听所有地址（IPv4 + IPv6）。

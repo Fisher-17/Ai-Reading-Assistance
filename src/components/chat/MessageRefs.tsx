@@ -5,7 +5,7 @@ import { useAnnStore } from '../../store/useAnnStore';
 /**
  * 气泡底部的「标注列表菜单」
  * ------------------------------------------------------------
- * AI 气泡：列出这条回答生成的 AI 标注（M4 反向标注的产物）；
+ * AI 气泡：列出这条回答的原文引用（M7.3 起即 citations 落地成的高亮，正文里 [n] 可点）；
  * 我（用户）气泡：列出这次输入**添加进来**的标注（拖进输入框的，或选区正好命中的已有标注）。
  *
  * 三个细节：
@@ -45,7 +45,7 @@ export default function MessageRefs({ refs, isUser, onJump }: MessageRefsProps) 
         title={open ? '收起标注列表' : '展开标注列表'}
       >
         <span className="inline-block w-2.5">{open ? '▾' : '▸'}</span>
-        {isUser ? '我添加的标注' : 'AI 标注'} · {items.length} 条
+        {isUser ? '我添加的标注' : '原文引用'} · {items.length} 条
       </button>
 
       {open && (

@@ -1,9 +1,13 @@
 node_modules/
 dist/
 .vite/
+# 自动存档目录：运行时数据（原文 / 批注 / 对话），不入版本库
+records/
 tests/.tmp/
 tests/.out*.cjs
 dev-server.log
+.report_unpacked/
+.template_text.txt
 *.local
 .DS_Store
 Thumbs.db

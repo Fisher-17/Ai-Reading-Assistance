@@ -1,25 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useImportDocs } from '../../hooks/useImportDocs';
 import { useUiStore } from '../../store/useUiStore';
-import { useAnnStore } from '../../store/useAnnStore';
 import { useChatStore } from '../../store/useChatStore';
-import { useDocStore } from '../../store/useDocStore';
-import {
-  buildBundleFiles,
-  bundleName,
-  exportBundleZip,
-  parseBundle,
-  pickExportConversation,
-  readDirectoryEntries,
-  readZipEntries,
-} from '../../services/bundle';
-import { applyBundle } from '../../store/applyBundle';
-import { describeImport } from '../../core/importReport';
-import Dropdown, { MenuItem } from './Dropdown';
 import type { ThemeName } from '../../types';
+import Dropdown, { MenuItem } from './Dropdown';
 
-/** 顶栏：应用名 + 全部菜单（M5 补齐） */
+/** 顶栏：应用名 + 全部菜单。所有数据自动存档到 records/，因此这里没有"导出"入口 */
 const THEME_LABEL: Record<ThemeName, string> = {
   light: '浅色',
   dark: '夜间',
@@ -35,79 +22,28 @@ export default function TopBar() {
   const chatSearchOpen = useUiStore((s) => s.chatSearchOpen);
   const toggleAnnSearch = useUiStore((s) => s.toggleAnnSearch);
   const toggleChatSearch = useUiStore((s) => s.toggleChatSearch);
+  const openRecordPicker = useUiStore((s) => s.openRecordPicker);
+  const archiveOffline = useUiStore((s) => s.archiveOffline);
 
   const conversations = useChatStore((s) => s.conversations);
   const activeConvId = useChatStore((s) => s.activeConvId);
   const newConversation = useChatStore((s) => s.newConversation);
   const switchConversation = useChatStore((s) => s.switchConversation);
-  const deleteConversation = useChatStore((s) => s.deleteConversation);
-  const messages = useChatStore((s) => s.messages);
+  const closeConversation = useChatStore((s) => s.closeConversation);
 
-  const docs = useDocStore((s) => s.docs);
-  const activeDocId = useDocStore((s) => s.activeDocId);
-  const annotations = useAnnStore((s) => s.annotations);
-
-  const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const zipInputRef = useRef<HTMLInputElement>(null);
-  const dirInputRef = useRef<HTMLInputElement>(null);
 
-  // 「选择文件夹」用的 webkitdirectory 不在 React 的 HTML 属性表里，
-  // 只能拿到 DOM 后手动 setAttribute（TS 才不会报错）
+  // 待确认删除的会话 id：第一次点 × 只是"举起刀"，第二次点才真的删。
+  // 不用 window.confirm 是因为它在某些嵌入环境（预览 iframe）里会被静默拦截、
+  // 直接返回 false —— 表现为"按钮点了毫无反应"，而且排查时完全看不出来。
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   useEffect(() => {
-    const el = dirInputRef.current;
-    if (!el) return;
-    el.setAttribute('webkitdirectory', '');
-    el.setAttribute('directory', '');
-  }, []);
-
-  /**
-   * 导入阅读包：zip 与「解压后的文件夹」共用一套处理，
-   * 都先归约成 BundleEntry[]，再交给 parseBundle()。
-   *
-   * 只收 File[]（不收 FileList）：FileList 是活的，调用方若顺手清空了 input.value，
-   * 传进来的列表会变成空的 —— 这个坑踩过一次，所以把类型收窄来防呆。
-   */
-  const importBundleFiles = async (files: File[]) => {
-    if (files.length === 0) return;
-
-    try {
-      const entries =
-        files.length === 1 && /\.zip$/i.test(files[0].name)
-          ? await readZipEntries(files[0])
-          : readDirectoryEntries(files);
-
-      const result = await parseBundle(entries);
-      if (!result.ok) {
-        window.alert(`导入失败：${result.reason}`);
-        return;
-      }
-      window.alert(describeImport(applyBundle(result.bundle)));
-    } catch (e) {
-      window.alert(`导入失败：${e instanceof Error ? e.message : String(e)}`);
-    }
-  };
-
-  /** 导出阅读包：对话 + 相关标注 + 相关原文（原文 0 篇也允许） */
-  const exportBundle = () => {
-    // 不能只认"当前会话"：如果当前是刚新建的空会话，包里就没有对话记录了。
-    // pickExportConversation 会兜底取最近一条有消息的会话。
-    const conv = pickExportConversation(activeConv, messages, conversations);
-
-    // 原文取「本次会话引用过的文档」；会话没记录时用当前打开的那一篇
-    const wantedIds = conv?.docIds?.length ? conv.docIds : activeDoc ? [activeDoc.id] : [];
-    const bundleDocs = wantedIds.length > 0 ? docs.filter((d) => wantedIds.includes(d.id)) : [];
-    const bundleAnnotations = annotations.filter((a) => bundleDocs.some((d) => d.id === a.docId));
-
-    const files = buildBundleFiles({
-      conversation: conv,
-      annotations: bundleAnnotations,
-      docs: bundleDocs,
-    });
-    void exportBundleZip(bundleName(conv?.title ?? bundleDocs[0]?.title ?? '标注'), files);
-  };
+    if (!pendingDeleteId) return;
+    const timer = window.setTimeout(() => setPendingDeleteId(null), 3000); // 3 秒没确认就自动放下
+    return () => window.clearTimeout(timer);
+  }, [pendingDeleteId]);
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-surface px-4">
@@ -122,7 +58,7 @@ export default function TopBar() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".txt,.md,.markdown,.epub,text/plain,text/markdown,application/epub+zip"
+          accept=".txt,.md,.markdown,.epub,.pdf,text/plain,text/markdown,application/epub+zip,application/pdf"
           multiple
           className="hidden"
           onChange={async (e) => {
@@ -132,39 +68,22 @@ export default function TopBar() {
             e.target.value = ''; // 清空，避免连续选同一文件时不再触发 change
           }}
         />
-        {/* 阅读包：zip 单文件，或解压后的整个文件夹 */}
-        <input
-          ref={zipInputRef}
-          type="file"
-          accept=".zip,application/zip"
-          className="hidden"
-          onChange={(e) => {
-            // ⚠️ e.target.files 是"活"的 FileList：一旦把 value 清空，它也会跟着变空。
-            // 必须先快照成数组，再清空 value（否则下一次选同一个文件不会再触发 change）。
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            if (files.length > 0) void importBundleFiles(files);
-          }}
-        />
-        <input
-          ref={dirInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            if (files.length > 0) void importBundleFiles(files);
-          }}
-        />
-
-        <Dropdown label="导入" title="导入原文，或导入一个阅读包">
+        <Dropdown label="导入 / 打开" title="导入原文，或打开 records/ 里存过的记录">
           <MenuItem onClick={() => fileInputRef.current?.click()}>
-            原文（TXT / Markdown / EPUB）
+            原文（TXT / Markdown / EPUB / PDF）
           </MenuItem>
-          <MenuItem onClick={() => zipInputRef.current?.click()}>阅读包（.zip）</MenuItem>
-          <MenuItem onClick={() => dirInputRef.current?.click()}>
-            阅读包（已解压的文件夹）
+          <div className="my-1 border-t border-line" />
+          <MenuItem
+            onClick={() => openRecordPicker('text')}
+            title="勾选原文，连同它的批注一起打开"
+          >
+            文本记录…
+          </MenuItem>
+          <MenuItem
+            onClick={() => openRecordPicker('talk')}
+            title="勾选对话，连同它涉及的原文一起打开"
+          >
+            对话记录…
           </MenuItem>
         </Dropdown>
 
@@ -188,7 +107,7 @@ export default function TopBar() {
           检索对话
         </button>
 
-        <Dropdown label="会话" title="新建 / 继续 / 删除对话">
+        <Dropdown label="会话" title="新建 / 继续 / 关闭对话（关闭只是退出界面，记录仍存档）">
           <MenuItem onClick={() => newConversation()}>新建对话</MenuItem>
           <div className="my-1 border-t border-line" />
           {conversations.length === 0 ? (
@@ -207,25 +126,45 @@ export default function TopBar() {
                 </MenuItem>
                 <button
                   onClick={() => {
-                    if (window.confirm(`删除会话「${c.title}」？`)) deleteConversation(c.id);
+                    if (pendingDeleteId !== c.id) {
+                      setPendingDeleteId(c.id);
+                      return;
+                    }
+                    setPendingDeleteId(null);
+                    closeConversation(c.id);
                   }}
-                  className="mr-2 shrink-0 rounded px-1 text-xs text-muted hover:text-red-500"
-                  title="删除这条会话"
+                  className={`mr-2 shrink-0 rounded px-1.5 text-xs ${
+                    pendingDeleteId === c.id ? 'bg-accent text-accent-fg' : 'text-muted hover:text-fg'
+                  }`}
+                  title={
+                    pendingDeleteId === c.id
+                      ? `再点一次关闭「${c.title}」（只是退出界面，记录仍在 records/；3 秒后自动取消）`
+                      : '关闭这条会话（只是退出界面，记录仍存档）'
+                  }
                 >
-                  ×
+                  {pendingDeleteId === c.id ? '确认关闭' : '×'}
                 </button>
               </div>
             ))
           )}
         </Dropdown>
 
-        <button
-          onClick={exportBundle}
-          className="rounded px-3 py-1.5 text-sm hover:bg-surface-2"
-          title="把「对话 + 标注 + 原文」打成一个文件夹（zip）导出"
-        >
-          导出阅读包
-        </button>
+        {/* 存档目录：所有内容一直自动保存在这里，不需要"导出"这一步 */}
+        {archiveOffline ? (
+          <span
+            className="rounded border border-red-500 px-2 py-0.5 text-[11px] text-red-500"
+            title="没有连上存档服务：现在改的东西只存在于内存里，关掉页面就没了。请用 npm run dev（或先 npm run build 再 npm run server）打开本应用"
+          >
+            ⚠ 未连接存档服务（内容不会保存）
+          </span>
+        ) : (
+          <span
+            className="px-2 text-[11px] text-muted"
+            title="界面里的原文、批注、对话会即时写进项目根目录下的 records/ 文件夹；关闭标签或会话只退出界面，记录仍在里面"
+          >
+            自动存档 → records/
+          </span>
+        )}
 
         <button
           onClick={cycleTheme}

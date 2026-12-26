@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import TopBar from './components/layout/TopBar';
 import SplitPane from './components/layout/SplitPane';
 import ChatPanel from './components/chat/ChatPanel';
+import RecordPicker from './components/records/RecordPicker';
 import ReaderPane from './components/reader/ReaderPane';
+import { useUiStore } from './store/useUiStore';
 import { bootstrap } from './store/hydrate';
 
 /**
@@ -11,7 +13,10 @@ import { bootstrap } from './store/hydrate';
  * （min-h-0 是 flex 布局里最容易踩的坑：不加的话子元素的 overflow 不生效）
  */
 export default function App() {
-  // M5：启动时把 IndexedDB 里的文档 / 标注 / 会话装回内存
+  const recordPicker = useUiStore((s) => s.recordPicker);
+  const closeRecordPicker = useUiStore((s) => s.closeRecordPicker);
+
+  // 启动时把 records/ 里的原文 / 批注 / 对话装回界面
   useEffect(() => {
     void bootstrap();
   }, []);
@@ -20,6 +25,14 @@ export default function App() {
     <div className="flex h-full flex-col">
       <TopBar />
       <SplitPane left={<ChatPanel />} right={<ReaderPane />} />
+      {recordPicker && (
+        <RecordPicker
+          // key 让切换"文本/对话"时重新挂载：列表与勾选都要跟着重置
+          key={recordPicker}
+          kind={recordPicker}
+          onClose={closeRecordPicker}
+        />
+      )}
     </div>
   );
 }

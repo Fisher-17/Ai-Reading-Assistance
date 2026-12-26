@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Annotation, ColorToken } from '../types';
 import { loadColorPrefs, saveColorPrefs } from '../core/storage';
-import { saveAnnotations } from '../services/db';
+import { archive, warnArchive } from '../services/archive';
 
 /**
  * 标注 Store
@@ -102,23 +102,54 @@ export const useAnnStore = create<AnnState>((set) => ({
 }));
 
 /**
- * 自动落盘
+ * 自动存档
  * ------------------------------------------------------------
- * 标注：写 IndexedDB，并做 400ms 防抖。
- *   为什么防抖？流式对话时 AI 标注可能连续落地多条，
- *   每次都全量写库会明显卡顿；"最后一次生效"完全够用。
- * 颜色偏好：仍然写 localStorage（数据量极小，同步写入更简单）。
+ * 批注写在"它所属原文的记录文件"里，所以这里不能像以前那样"全量覆盖一张表"，
+ * 而是**只重写被改动过的那几篇**（改一条批注就重写整库，文件多了会明显卡）。
+ *
+ * 400ms 防抖：流式对话时 AI 批注可能连续落地好几条，一次写完即可。
+ * 颜色偏好仍然放 localStorage（数据量极小，同步写更简单）。
  */
 let saveTimer: number | undefined;
-useAnnStore.subscribe((state) => {
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    void saveAnnotations(state.annotations);
-  }, 400);
+let touched = new Set<string>();
+let previous = useAnnStore.getState().annotations;
 
+/** 找出这一次改动涉及哪几篇原文（新增/删除/改动都算） */
+function collectTouchedDocIds(next: Annotation[], before: Annotation[]): Set<string> {
+  const ids = new Set<string>();
+  const beforeById = new Map(before.map((a) => [a.id, a]));
+  for (const a of next) {
+    const old = beforeById.get(a.id);
+    if (old !== a) ids.add(a.docId); // 引用变了 = 改过（或新增）
+    if (old && old.docId !== a.docId) ids.add(old.docId); // 换了宿主
+  }
+  const nextIds = new Set(next.map((a) => a.id));
+  for (const a of before) if (!nextIds.has(a.id)) ids.add(a.docId); // 删掉的
+  return ids;
+}
+
+useAnnStore.subscribe((state) => {
   saveColorPrefs({
     userColor: state.userColor,
     aiColor: state.aiColor,
     showAnnotations: state.showAnnotations,
   });
+
+  if (state.annotations === previous) return; // 只关心批注本身的变化
+  touched = new Set([...touched, ...collectTouchedDocIds(state.annotations, previous)]);
+  previous = state.annotations;
+
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    const docIds = [...touched];
+    touched.clear();
+    for (const docId of docIds) {
+      void archive
+        .saveDocAnnotations(
+          docId,
+          useAnnStore.getState().annotations.filter((a) => a.docId === docId),
+        )
+        .catch(warnArchive);
+    }
+  }, 400);
 });

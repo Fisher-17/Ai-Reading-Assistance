@@ -10,21 +10,29 @@ export default function Dropdown({
   label,
   title,
   children,
+  onOpenChange,
 }: {
   label: string;
   title?: string;
   children: ReactNode;
+  /** 开合变化时通知调用方（比如"每次打开都把勾选状态重置成默认值"） */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) changeOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') changeOpen(false);
     };
     const timer = setTimeout(() => document.addEventListener('mousedown', onDown), 0);
     document.addEventListener('keydown', onKey);
@@ -38,7 +46,7 @@ export default function Dropdown({
   return (
     <div ref={ref} className="relative">
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => changeOpen(!open)}
         title={title}
         className={`rounded px-3 py-1.5 text-sm hover:bg-surface-2 ${
           open ? 'bg-surface-2 text-fg' : 'text-muted'
@@ -60,14 +68,17 @@ export function MenuItem({
   children,
   onClick,
   danger,
+  title,
 }: {
   children: ReactNode;
   onClick?: () => void;
   danger?: boolean;
+  title?: string;
 }) {
   return (
     <button
       onClick={onClick}
+      title={title}
       className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-surface-2 ${
         danger ? 'text-red-500' : 'text-fg'
       }`}

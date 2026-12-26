@@ -9,6 +9,7 @@ import { uid } from '../../core/id';
 import type { Annotation, ColorToken } from '../../types';
 import BlockView from './BlockView';
 import TabBar from './TabBar';
+import DigestBar from './DigestBar';
 import AnnotationList from './AnnotationList';
 import ColorPalette from '../annot/ColorPalette';
 import { useUiStore } from '../../store/useUiStore';
@@ -30,7 +31,7 @@ export default function ReaderPane() {
   const docs = useDocStore((s) => s.docs);
   const activeDocId = useDocStore((s) => s.activeDocId);
   const setActiveDoc = useDocStore((s) => s.setActiveDoc);
-  const removeDoc = useDocStore((s) => s.removeDoc);
+  const closeDoc = useDocStore((s) => s.closeDoc);
   const importDocs = useImportDocs();
 
   const allAnnotations = useAnnStore((s) => s.annotations);
@@ -94,6 +95,44 @@ export default function ReaderPane() {
     };
     // 依赖 focusSeq 而不是 id：连点同一个链接时 id 不变，靠自增的序号重新触发
   }, [focusSeq, focusedAnnId]);
+
+  /**
+   * M7.3：上报「当前阅读位置」= 视口里第一个可见的段落
+   * ------------------------------------------------------------
+   * 没选文字时，这就是唯一的注意力信号：检索层拿它当位置先验，
+   * 定位消歧拿它当兜底 hint（模型没回传 blockHint 时）。
+   * 用「滚动 + rAF 节流」而不是 IntersectionObserver：
+   * 判断的是"最靠上且底部露出来的那一段"，纯几何判断更简单也更稳。
+   */
+  const setReadPosition = useDocStore((s) => s.setReadPosition);
+  useEffect(() => {
+    const container = contentRef.current;
+    if (!container || !activeDoc) return;
+
+    let frame = 0;
+    const report = () => {
+      const blocks = container.querySelectorAll<HTMLElement>('[data-block-id]');
+      const top = container.getBoundingClientRect().top + 8;
+      for (const el of blocks) {
+        if (el.getBoundingClientRect().bottom > top) {
+          setReadPosition(el.dataset.blockId ?? null);
+          return;
+        }
+      }
+    };
+
+    const onScroll = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(report);
+    };
+
+    onScroll(); // 切换文档后立刻上报一次，不等用户滚
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [activeDoc, setReadPosition]);
 
   /** 鼠标松开：捕获选区，弹出浮动工具条 */
   const handleMouseUp = () => {
@@ -206,8 +245,11 @@ export default function ReaderPane() {
         docs={docs}
         activeDocId={activeDocId}
         onSelect={setActiveDoc}
-        onClose={removeDoc}
+        onClose={closeDoc}
       />
+
+      {/* M7.1：先让 AI 通读全文，之后的提问才有「全书视角」 */}
+      <DigestBar />
 
       {annSearchOpen && activeDoc && (
         <AnnotationList blocks={activeDoc.blocks} annotations={docAnnotations} />
@@ -293,7 +335,7 @@ function EmptyState() {
   return (
     <div className="mx-auto max-w-md text-center text-sm text-muted">
       <p className="mb-2">还没有导入任何文本</p>
-      <p>点击顶栏「导入」，或把 .txt / .md 文件直接拖到这里</p>
+      <p>点击顶栏「导入」，或把 .txt / .md / .epub / .pdf 文件直接拖到这里</p>
       <p className="mt-4 text-xs">导入后选中任意文字即可标注</p>
     </div>
   );

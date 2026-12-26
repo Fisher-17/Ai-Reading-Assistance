@@ -2,6 +2,8 @@ import type { Block, Doc, SourceType } from '../../types';
 import { blockId, uid } from '../id';
 import { markdownToBlocks } from './md';
 import { parseEpub, readEpubArchive } from './epub';
+import { parsePdf } from './pdf';
+import { readPdfFile } from './pdfReader';
 import { txtToBlocks } from './txt';
 
 export { splitIntoBlocks } from './split';
@@ -39,12 +41,22 @@ export function buildDoc(
 export async function importFile(file: File): Promise<Doc> {
   const type = detectType(file.name);
 
-  // PDF 仍未支持（方案里列为 P2），给出明确提示而不是静默失败
-  if (type === 'pdf') {
-    throw new Error('PDF 导入将在后续版本支持（当前支持 TXT / Markdown / EPUB）');
-  }
-
   const fallbackTitle = file.name.replace(/\.[^.]+$/, '');
+
+  // PDF：取文字层（坐标碎片），再按行/段还原（详见 core/importer/pdf.ts）
+  if (type === 'pdf') {
+    const source = await readPdfFile(file);
+    const { title, paragraphs } = parsePdf(source.pages, {
+      title: source.title,
+      chapters: source.chapters,
+    });
+    return buildDoc(
+      title || fallbackTitle,
+      'pdf',
+      paragraphs.map((p) => p.text),
+      paragraphs.map((p) => p.chapter),
+    );
+  }
 
   // EPUB：先解压再顺着目录找正文（详见 core/importer/epub.ts）
   if (type === 'epub') {

@@ -1,41 +1,66 @@
-import type { AiAnswer, AiAnnotationPayload } from '../types';
+import type { AiAnswer, AiCitation } from '../types';
 
 /**
- * AI 标注协议（M4 最核心的一份约定）
+ * AI 引用协议 v2（M7.3）
  * ------------------------------------------------------------
- * 思路：要求模型输出**严格 JSON**，其中必须包含"逐字引用的原文片段"。
- * 前端拿到片段后用 locateQuote() 还原成精确偏移 → 生成 AI 标注。
+ * v1（M4）：{ answer, annotations: [{quote, note, intent}] }
+ * v2（M7.3）：{ answer（正文里带 [1][2] 序号）, citations: [{id, quote, blockHint, note, intent}] }
  *
- * 这样 AI 只需要"抄对一句话"，位置永远由我们算，不会出现幻觉坐标。
+ * 为什么值得升级：
+ *   v1 的引用只在气泡底部列一排"标注链接"，回答正文与原文**没有视觉关联**；
+ *   v2 让每处依据在正文里就有 [n] 角标，点角标直达原文高亮 ——
+ *   「回答句句落在原文上」第一次在界面上看得见。
+ *
+ * blockHint 的定位：上下文里每段都带 [#n] 块号（M7.2 铺好的地基），
+ * 模型引用时顺手回传它看到的块号。它可能不准（模型抄数字也会错），
+ * 所以只当**优先搜索顺序**用，绝不直接当坐标 —— 位置永远由 locateQuote 算。
  */
-
 export const SYSTEM_PROMPT_ANNOTATE = `你是一个阅读助手，帮助用户理解他正在阅读的文本。
 
 回答时必须且只能输出一个 JSON 对象（不要输出 JSON 之外的任何文字，不要用代码块包裹）：
 
 {
-  "answer": "给用户的回答，纯文本",
-  "annotations": [
-    { "quote": "与原文逐字一致的连续片段", "note": "为什么引用这句话（一句话说明）", "intent": "evidence" }
+  "answer": "给用户的回答，纯文本；每处结论或依据后面紧跟 [1]、[2] 这样的序号",
+  "citations": [
+    { "id": 1, "quote": "与原文逐字一致的连续片段", "blockHint": 12, "note": "为什么引用这句话（一句话说明）", "intent": "evidence" }
   ]
 }
 
 严格规则：
-1. quote 必须是【原文上下文】里真实出现的、逐字一致的连续片段；禁止改写、禁止省略标点、禁止跨段拼接；找不到就不写这条。
-2. 长度控制在 8~60 字，一句话最好。
-3. 每次回答提取 1~3 处最能支撑结论的引用。
-4. intent：evidence = 回答依据；comment = 你对原文的主动批注。
-5. 只输出 JSON。`;
+1. 正文里每处依据后用 [1] [2] 标记序号，序号与 citations 的 id 一一对应；没有原文依据的话不要说。
+2. quote 必须是【原文上下文】里真实出现的、逐字一致的连续片段；禁止改写、禁止省略标点、禁止跨段拼接；找不到就不写这条。
+3. blockHint 填这条引用所在上下文行的 [#n] 块号（只填数字）；不确定就不填。
+4. quote 长度控制在 8~60 字，一句话最好。
+5. 每次回答提取 2~6 条最能支撑结论的引用。
+6. intent：evidence = 回答依据；comment = 你对原文的主动批注。
+7. 只输出 JSON。`;
 
-/** 单条回答最多落地几条标注（防止模型一口气标 20 处把原文涂满） */
-export const MAX_AI_ANNOTATIONS = 5;
+/** 单条回答最多落地几条引用（防止模型一口气标 20 处把原文涂满） */
+export const MAX_AI_CITATIONS = 8;
+/** @deprecated v1 时期的名字，保留导出让旧引用不炸 */
+export const MAX_AI_ANNOTATIONS = MAX_AI_CITATIONS;
+
+/** 模型吐出来的引用条目是"任意形状"：字段可能缺、可能不是字符串 */
+type RawCitation = Record<string, unknown>;
+
+/** quote 必须有内容，其余字段一律当作"可能有"处理 */
+function hasQuote(item: unknown): item is RawCitation {
+  return (
+    !!item &&
+    typeof item === 'object' &&
+    typeof (item as RawCitation).quote === 'string' &&
+    (item as RawCitation).quote!.toString().trim().length > 0
+  );
+}
 
 /**
  * 解析 AI 的回复
  * ------------------------------------------------------------
- * 现实很脏：模型可能加 ```json 代码块、可能前面寒暄两句、可能末尾多写一段。
- * 所以这里是"尽力解析"：取第一个 { 到最后一个 } 之间的内容再 JSON.parse。
- * 解析失败返回 null —— 调用方会退化成"把原文当纯文本回答"，绝不抛异常崩掉界面。
+ * 现实很脏：模型可能加 ```json 代码块、可能前面寒暄两句、可能末尾多写一段，
+ * 还可能照旧输出 v1 的 annotations。所以这里是"尽力解析"：
+ *   · 取第一个 { 到最后一个 } 之间再 JSON.parse；
+ *   · citations 缺失时回落到 v1 的 annotations（按顺序补 id）；
+ *   · 解析失败返回 null —— 调用方退化成"把原文当纯文本回答"，绝不抛异常崩界面。
  */
 export function parseAiReply(raw: string): AiAnswer | null {
   const text = raw.trim();
@@ -46,21 +71,34 @@ export function parseAiReply(raw: string): AiAnswer | null {
   if (start < 0 || end <= start) return null;
 
   try {
-    const json = JSON.parse(text.slice(start, end + 1)) as Partial<AiAnswer>;
+    const json = JSON.parse(text.slice(start, end + 1)) as Partial<AiAnswer> & {
+      citations?: unknown;
+      annotations?: unknown;
+    };
     if (typeof json.answer !== 'string') return null;
 
-    const annotations: AiAnnotationPayload[] = Array.isArray(json.annotations)
-      ? json.annotations
-          .filter((a): a is AiAnnotationPayload => !!a && typeof a.quote === 'string' && a.quote.trim().length > 0)
-          .slice(0, MAX_AI_ANNOTATIONS)
-          .map((a) => ({
-            quote: a.quote,
-            note: typeof a.note === 'string' ? a.note : undefined,
-            intent: a.intent === 'comment' ? 'comment' : 'evidence',
-          }))
-      : [];
+    // v2 优先；没有 citations 就把 v1 的 annotations 升格成 citations
+    const source: unknown[] = Array.isArray(json.citations)
+      ? json.citations
+      : Array.isArray(json.annotations)
+        ? json.annotations
+        : [];
 
-    return { answer: json.answer, annotations };
+    const citations: AiCitation[] = source
+      .filter(hasQuote)
+      .slice(0, MAX_AI_CITATIONS)
+      .map((item, i) => ({
+        id: typeof item.id === 'number' && Number.isFinite(item.id) ? item.id : i + 1,
+        quote: String(item.quote),
+        note: typeof item.note === 'string' ? item.note : undefined,
+        intent: item.intent === 'comment' ? ('comment' as const) : ('evidence' as const),
+        blockHint:
+          typeof item.blockHint === 'number' && Number.isFinite(item.blockHint)
+            ? item.blockHint
+            : undefined,
+      }));
+
+    return { answer: json.answer, citations };
   } catch {
     return null;
   }
@@ -72,6 +110,9 @@ export function parseAiReply(raw: string): AiAnswer | null {
  * 问题：模型输出的是 JSON，直接把流式的原始字符打到界面上会看到一堆花括号。
  * 办法：边收边扫，一旦出现 "answer": " 就开始往外吐答案正文，
  * 遇到未转义的结束引号就停止 —— 用户看到的始终是干净的流式回答。
+ *
+ * v2 之后 answer 里带 [1][2] 序号：照原样吐出去，
+ * MessageBubble 渲染时再把 [n] 换成可点击的 chip。
  */
 export class AnswerExtractor {
   private raw = '';

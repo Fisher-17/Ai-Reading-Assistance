@@ -1,7 +1,7 @@
 {
   "name": "ai-reading-assistant",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "AI Reading Assistant - 让 AI 与用户在同一份原文上标注、批注、对话的轻量级阅读辅助程序",
   "scripts": {
@@ -10,11 +10,13 @@
     "preview": "vite preview",
     "doctor": "node scripts/dev-doctor.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "esbuild tests/segment.test.ts tests/context.test.ts tests/llm.test.ts tests/locate.test.ts tests/aiProtocol.test.ts tests/export.test.ts tests/dnd.test.ts tests/llmProbe.test.ts tests/bundle.test.ts tests/bundleZip.test.ts tests/importReport.test.ts tests/epub.test.ts --bundle --platform=node --format=cjs --outdir=tests/.tmp --log-level=error && node tests/.tmp/segment.test.js && node tests/.tmp/context.test.js && node tests/.tmp/llm.test.js && node tests/.tmp/locate.test.js && node tests/.tmp/aiProtocol.test.js && node tests/.tmp/export.test.js && node tests/.tmp/dnd.test.js && node tests/.tmp/llmProbe.test.js && node tests/.tmp/bundle.test.js && node tests/.tmp/bundleZip.test.js && node tests/.tmp/importReport.test.js && node tests/.tmp/epub.test.js"
+    "server": "node server/index.mjs",
+    "release": "npm run build && node scripts/build-release.mjs",
+    "test": "esbuild tests/segment.test.ts tests/context.test.ts tests/llm.test.ts tests/locate.test.ts tests/aiProtocol.test.ts tests/dnd.test.ts tests/llmProbe.test.ts tests/archive.test.ts tests/openRecords.test.ts tests/mergeConversation.test.ts tests/epub.test.ts tests/pdf.test.ts tests/digest.test.ts tests/targetedOutline.test.ts tests/contextBundle.test.ts tests/cite.test.ts tests/history.test.ts tests/chatJson.test.ts tests/digestSkeleton.test.ts --bundle --platform=node --format=cjs --out-extension:.js=.cjs --outdir=tests/.tmp --log-level=error && node tests/.tmp/segment.test.cjs && node tests/.tmp/context.test.cjs && node tests/.tmp/llm.test.cjs && node tests/.tmp/locate.test.cjs && node tests/.tmp/aiProtocol.test.cjs && node tests/.tmp/dnd.test.cjs && node tests/.tmp/llmProbe.test.cjs && node tests/.tmp/archive.test.cjs && node tests/.tmp/openRecords.test.cjs && node tests/.tmp/mergeConversation.test.cjs && node tests/.tmp/epub.test.cjs && node tests/.tmp/pdf.test.cjs && node tests/.tmp/digest.test.cjs && node tests/.tmp/targetedOutline.test.cjs && node tests/.tmp/contextBundle.test.cjs && node tests/.tmp/cite.test.cjs && node tests/.tmp/history.test.cjs && node tests/.tmp/chatJson.test.cjs && node tests/.tmp/digestSkeleton.test.cjs"
   },
   "dependencies": {
-    "dexie": "^4.4.7",
     "jszip": "^3.10.2",
+    "pdfjs-dist": "^4.0.379",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^4.5.5"

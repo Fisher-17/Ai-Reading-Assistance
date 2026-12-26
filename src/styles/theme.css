@@ -103,3 +103,50 @@ body {
 .hl-pink   { background: var(--hl-pink); }
 .hl-purple { background: var(--hl-purple); }
 .hl-ai     { background: var(--hl-ai); }
+
+/* ------------------------------------------------------------------
+ * M7.3 引用协议 v2：气泡 [n] chip ←→ 原文角标
+ * ---------------------------------------------------------------- */
+/* 气泡正文里的 [n]：可点击，点过去跳原文 */
+.cite-chip {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.cite-chip:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+/* 原文高亮上的角标：点它跳回那条回答 */
+.cite-badge {
+  margin-left: 1px;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+}
+/* 原文角标 → 气泡：闪三下（与 hl-flash 对仗） */
+@keyframes bubble-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+.bubble-flash {
+  animation: bubble-flash 0.5s ease-in-out 3;
+}
